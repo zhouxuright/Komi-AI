@@ -102,7 +102,6 @@ const handleLogin = async () => {
         error.value = ''
 
         if (isRegisterMode.value) {
-            if (!registrationEnabled.value) throw new Error('当前暂不开放注册')
             if (password.value !== registrationConfirmPassword.value) throw new Error('两次输入的密码不一致')
             await registrationService.register(organizationName.value, email.value, password.value)
             await router.push(getInitialRoute())
