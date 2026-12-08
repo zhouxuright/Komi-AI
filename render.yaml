@@ -16,6 +16,7 @@ services:
     dockerContext: .
     plan: free
     region: singapore
+    autoDeploy: true
     healthCheckPath: /health
     envVars:
       - key: DATABASE_URL
@@ -75,6 +76,7 @@ services:
     name: komi-ai-web
     runtime: static
     rootDir: frontend
+    autoDeploy: true
     buildCommand: npm ci && npm run build-only
     staticPublishPath: ./dist
     routes:
