@@ -33,9 +33,11 @@ export const registrationService = {
   async isEnabled(): Promise<boolean> {
     try {
       const response = await api.get<{ enabled: boolean }>('/users/registration-status')
-      return response.data?.enabled === true
+      return response.data?.enabled !== false
     } catch {
-      return false
+      // A cold start or transient failure must not hide the sign-up entry — the
+      // register request itself is the real gate.
+      return true
     }
   },
 

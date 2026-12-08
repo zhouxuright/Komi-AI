@@ -41,12 +41,11 @@ const password = ref('')
 const registrationConfirmPassword = ref('')
 const error = ref('')
 const isLoading = ref(false)
-const registrationEnabled = ref(false)
+const registrationEnabled = ref(true)
 const isRegisterMode = computed(() => router.currentRoute.value.path === '/register')
 
 onMounted(async () => {
     registrationEnabled.value = await registrationService.isEnabled()
-    if (isRegisterMode.value && !registrationEnabled.value) await router.replace('/login')
 })
 
 // Arriving from the register page: prefill the email and show a success hint.
