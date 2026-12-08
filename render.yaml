@@ -14,7 +14,7 @@ services:
     runtime: docker
     dockerfilePath: ./Dockerfile
     dockerContext: .
-    plan: 1c-2g
+    plan: free
     region: singapore
     healthCheckPath: /health
     envVars:
@@ -57,6 +57,9 @@ services:
       - key: EMBEDDING_SINGLE_THREADED
         value: "true"
       - key: EMBEDDING_SEQUENTIAL_FALLBACK
+        value: "true"
+      # 512 MB instances cannot hold the preloaded torch models; load them lazily.
+      - key: SKIP_MODEL_PRELOAD
         value: "true"
 
   # ---- Key Value (Redis) for caching and socket fan-out ----

@@ -21,13 +21,19 @@ fi
 
 
 
-# Preload embedding models to avoid runtime issues
-echo "Preloading embedding models..."
-python scripts/preload_models.py
-if [ $? -eq 0 ]; then
-    echo "Models preloaded successfully!"
+# Preload embedding models to avoid runtime issues. Small instances (512 MB)
+# cannot hold torch + the models at boot, so SKIP_MODEL_PRELOAD=true falls back
+# to loading them lazily on first use.
+if [ "$SKIP_MODEL_PRELOAD" = "true" ]; then
+    echo "Skipping embedding model preload (SKIP_MODEL_PRELOAD=true)"
 else
-    echo "Warning: Model preloading failed. Continuing anyway..."
+    echo "Preloading embedding models..."
+    python scripts/preload_models.py
+    if [ $? -eq 0 ]; then
+        echo "Models preloaded successfully!"
+    else
+        echo "Warning: Model preloading failed. Continuing anyway..."
+    fi
 fi
 
 # Run migrations
