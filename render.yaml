@@ -1,0 +1,93 @@
+# Render Blueprint for Komi AI
+# Backend (FastAPI, Docker) + Frontend (Vue3 static) + PostgreSQL + Key Value (Redis)
+#
+# URLs are derived from service names:
+#   backend  -> https://komi-ai-api.onrender.com
+#   frontend -> https://komi-ai-web.onrender.com
+# If a name is taken on Render, rename the service AND update the matching
+# URL env vars below before applying.
+
+services:
+  # ---- FastAPI backend (Docker image built from the repo root Dockerfile) ----
+  - type: web
+    name: komi-ai-api
+    runtime: docker
+    dockerfilePath: ./Dockerfile
+    dockerContext: .
+    plan: standard
+    region: singapore
+    healthCheckPath: /health
+    envVars:
+      - key: DATABASE_URL
+        fromDatabase:
+          name: komi-db
+          property: connectionString
+      - key: REDIS_URL
+        fromDatabase:
+          name: komi-redis
+          property: connectionString
+      - key: REDIS_ENABLED
+        value: "true"
+      - key: ENVIRONMENT
+        value: production
+      - key: DEBUG
+        value: "false"
+      - key: JWT_SECRET_KEY
+        generateValue: true
+      - key: CONVERSATION_SECRET_KEY
+        generateValue: true
+      # Double-base64 Fernet key — Render cannot generate this format.
+      # Fill in the Dashboard with the output of:
+      #   python -c "import base64;from cryptography.fernet import Fernet;print(base64.b64encode(Fernet.generate_key()).decode())"
+      - key: ENCRYPTION_KEY
+        sync: false
+      - key: FRONTEND_URL
+        value: https://komi-ai-web.onrender.com
+      - key: BACKEND_URL
+        value: https://komi-ai-api.onrender.com
+      - key: VITE_WIDGET_URL
+        value: https://komi-ai-api.onrender.com
+      - key: CORS_ORIGINS
+        value: '["https://komi-ai-web.onrender.com"]'
+      - key: EMBEDDING_MAX_WORKERS
+        value: "2"
+      - key: KB_MAX_WORKERS
+        value: "2"
+      - key: EMBEDDING_SINGLE_THREADED
+        value: "true"
+      - key: EMBEDDING_SEQUENTIAL_FALLBACK
+        value: "true"
+
+  # ---- Vue3 frontend (Vite build, served as a static site) ----
+  - type: web
+    name: komi-ai-web
+    runtime: static
+    rootDir: frontend
+    buildCommand: npm ci && npm run build-only
+    staticPublishPath: ./dist
+    routes:
+      - type: rewrite
+        source: /*
+        destination: /index.html
+    envVars:
+      - key: VITE_API_URL
+        value: https://komi-ai-api.onrender.com/api/v1
+      - key: VITE_WS_URL
+        value: wss://komi-ai-api.onrender.com
+      - key: VITE_WIDGET_URL
+        value: https://komi-ai-api.onrender.com
+      - key: FRONTEND_URL
+        value: https://komi-ai-web.onrender.com
+
+databases:
+  - name: komi-db
+    databaseName: komi
+    user: komi
+    plan: free
+    postgresMajorVersion: "16"
+    ipAllowList: []
+
+  - name: komi-redis
+    plan: free
+    maxmemoryPolicy: allkeys-lru
+    ipAllowList: []

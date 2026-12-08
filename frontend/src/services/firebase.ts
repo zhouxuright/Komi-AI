@@ -42,7 +42,20 @@ const firebaseConfig = () => ({
 
 let app: FirebaseApp | null = null
 
+// Local/dev environments typically have no Firebase project configured —
+// every getter returns ''. initializeApp() with an empty config succeeds,
+// but any messaging call (getToken etc.) then throws
+// installations/missing-app-config-values. Treat push as unavailable instead.
+export const isFirebaseConfigured = (): boolean =>
+  Boolean(
+    getFirebaseProjectId() &&
+      getFirebaseAppId() &&
+      getFirebaseMessagingSenderId() &&
+      getFirebaseApiKey()
+  )
+
 export const initializeFirebase = () => {
+  if (!isFirebaseConfigured()) return null
   if (!getApps().length) {
     app = initializeApp(firebaseConfig())
   }
@@ -60,9 +73,12 @@ export const isPushSupported = () =>
   (pushSupported ??= isSupported().catch(() => false))
 
 export const getMessagingIfSupported = async (): Promise<Messaging | null> => {
+  if (!isFirebaseConfigured()) return null
   if (!(await isPushSupported())) return null
+  const firebaseApp = initializeFirebase()
+  if (!firebaseApp) return null
   const { getMessaging } = await import('firebase/messaging')
-  return getMessaging(initializeFirebase() ?? undefined)
+  return getMessaging(firebaseApp)
 }
 
 // The token for this browser install, or null if push can't run here (no
@@ -71,6 +87,9 @@ const getCurrentToken = async (): Promise<string | null> => {
   const messaging = await getMessagingIfSupported()
   if (!messaging) return null
 
+  const vapidKey = getFirebaseVapidKey()
+  if (!vapidKey) return null
+
   // Reuse the app service worker so Firebase never registers a second one;
   // without a registration (dev, failed install) there is nothing to bind to.
   const serviceWorkerRegistration = await getSWRegistration()
@@ -78,7 +97,7 @@ const getCurrentToken = async (): Promise<string | null> => {
 
   const { getToken } = await import('firebase/messaging')
   return await getToken(messaging, {
-    vapidKey: getFirebaseVapidKey(),
+    vapidKey,
     serviceWorkerRegistration,
   })
 }

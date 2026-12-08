@@ -59,6 +59,16 @@ export const registrationService = {
 }
 
 export const authService = {
+  async register(email: string, password: string) {
+    try {
+      const response = await api.post('/users/register', { email, password })
+      return response.data
+    } catch (err) {
+      const axiosError = err as AxiosError<ErrorResponse>
+      throw new Error(axiosError.response?.data?.detail || 'Registration failed')
+    }
+  },
+
   async login(email: string, password: string) {
     try {
       const formData = new URLSearchParams()

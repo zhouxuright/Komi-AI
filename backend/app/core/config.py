@@ -57,6 +57,10 @@ class Settings(BaseSettings):
     # Firebase config
     FIREBASE_CREDENTIALS: str = os.getenv(
         "FIREBASE_CREDENTIALS", "app/config/firebase-config.json")
+
+    # Stripe (PoC shop). Empty secret = mock checkout mode for local demo.
+    STRIPE_SECRET_KEY: str = os.getenv("STRIPE_SECRET_KEY", "")
+    STRIPE_WEBHOOK_SECRET: str = os.getenv("STRIPE_WEBHOOK_SECRET", "")
     
     FRONTEND_URL: str = os.getenv("FRONTEND_URL", "http://localhost:5173")
     BACKEND_URL: str = os.getenv("BACKEND_URL", "http://localhost:8000")
@@ -302,6 +306,15 @@ class Settings(BaseSettings):
     }
 
 settings = Settings()
+
+# Hosting platforms (Render/Heroku) inject plain "postgres(ql)://" URLs, but this
+# project only ships the psycopg v3 driver — make the dialect explicit.
+if settings.DATABASE_URL.startswith("postgres://"):
+    settings.DATABASE_URL = settings.DATABASE_URL.replace(
+        "postgres://", "postgresql+psycopg://", 1)
+elif settings.DATABASE_URL.startswith("postgresql://"):
+    settings.DATABASE_URL = settings.DATABASE_URL.replace(
+        "postgresql://", "postgresql+psycopg://", 1)
 
 logger = get_logger(__name__)
 

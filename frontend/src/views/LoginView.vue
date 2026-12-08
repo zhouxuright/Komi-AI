@@ -49,6 +49,18 @@ onMounted(async () => {
     if (isRegisterMode.value && !registrationEnabled.value) await router.replace('/login')
 })
 
+// Arriving from the register page: prefill the email and show a success hint.
+const registeredSuccess = ref(false)
+{
+    const query = router.currentRoute.value.query
+    if (query.registered === '1') {
+        registeredSuccess.value = true
+        if (typeof query.email === 'string' && query.email) {
+            email.value = query.email
+        }
+    }
+}
+
 // Check if enterprise module is available
 const { hasEnterpriseModule } = useEnterpriseFeatures()
 
@@ -238,6 +250,12 @@ const handleLogin = async () => {
 }
 
 const navigateToSignup = () => {
+    // Community edition has no hosted signup flow — use the local register page.
+    if (!hasEnterpriseModule) {
+        router.push('/register')
+        return
+    }
+
     // Preserve embedded, shop_id, return_to, redirect query params if present
     const isEmbedded = router.currentRoute.value.query.embedded
     const shopId = router.currentRoute.value.query.shop_id
@@ -333,6 +351,8 @@ const handleVerifyAndResetPassword = async () => {
                     <label for="confirm-password">确认密码</label>
                     <input id="confirm-password" v-model="registrationConfirmPassword" type="password" required minlength="8" autocomplete="new-password" placeholder="再次输入密码" />
                 </div>
+
+                <div v-if="registeredSuccess" class="auth-success" role="status">注册成功，请使用刚才的邮箱和密码登录</div>
 
                 <div v-if="error" class="auth-error" role="alert">{{ error }}</div>
 
@@ -675,6 +695,15 @@ const handleVerifyAndResetPassword = async () => {
     color: var(--c-coral);
     background: color-mix(in srgb, var(--c-coral) 10%, transparent);
     border: 1px solid color-mix(in srgb, var(--c-coral) 20%, transparent);
+    border-radius: 10px;
+    padding: 10px 14px;
+    font-size: 13.5px;
+}
+
+.auth-success {
+    color: #0f9d6e;
+    background: rgba(15, 157, 110, 0.1);
+    border: 1px solid rgba(15, 157, 110, 0.2);
     border-radius: 10px;
     padding: 10px 14px;
     font-size: 13.5px;

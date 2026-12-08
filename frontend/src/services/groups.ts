@@ -47,6 +47,6 @@ export async function removeUserFromGroup(groupId: string, userId: string): Prom
 }
 
 export async function getGroupUsers(groupId: string): Promise<UserGroup> {
-  const response = await api.get(`user-groups/${groupId}`)
+  const response = await api.get(`/groups/${groupId}`)
   return response.data
 }

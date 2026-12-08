@@ -34,9 +34,10 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@300;400;500;600;700;800&family=JetBrains+Mono:wght@400;500;600;700&display=swap" rel="stylesheet">
-  <!-- FontAwesome 6 Pro Icons (Aligned with workbench_v2.html, Multi-CDN Resilient) -->
-  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/all.min.css" onerror="this.onerror=null;this.href='https://cdn.bootcdn.net/ajax/libs/font-awesome/6.5.1/css/all.min.css';">
-  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@fortawesome/fontawesome-free@6.5.1/css/all.min.css">
+  <!-- FontAwesome icons are bundled locally: src/main.ts imports
+       '@fortawesome/fontawesome-free/css/all.min.css' (same 6.5.1 version the
+       CDN links used to serve). The remote mirrors were removed because they
+       are unreachable on some networks and caused ERR_CONNECTION_RESET noise. -->
   <script>
     document.addEventListener('error', function(e) {
       if (e.target && e.target.tagName === 'IMG') {

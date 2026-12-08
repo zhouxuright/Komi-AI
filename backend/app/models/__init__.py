@@ -46,6 +46,7 @@ from app.models.lead_capture import (
 from app.models.channels import (
     ChannelAccount, ChannelType, ChannelConversation, AgentChannelConfig,
 )
+from .store import Store
 from app.models.faq_generation_job import (
     FAQGenerationJob, FAQJobType, FAQJobStatus, FAQJobStage,
 )
@@ -115,6 +116,7 @@ __all__ = [
     "ChannelType",
     "ChannelConversation",
     "AgentChannelConfig",
+    "Store",
     "FAQGenerationJob",
     "FAQJobType",
     "FAQJobStatus",

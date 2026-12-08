@@ -92,7 +92,11 @@ class ShopifySessionService:
                 detail="Session token expired",
                 headers={"X-Shopify-Retry-Invalid-Session-Request": "1"}
             )
-        except jwt.InvalidTokenError as e:
+        # Catch PyJWTError rather than InvalidTokenError: a missing/empty
+        # SHOPIFY_API_SECRET raises InvalidKeyError, which is NOT an
+        # InvalidTokenError subclass, so a plain (non-Shopify) bearer token
+        # would otherwise escape this handler and surface as a 500.
+        except jwt.PyJWTError as e:
             logger.warning(f"Invalid session token: {str(e)}")
             raise HTTPException(
                 status_code=401,

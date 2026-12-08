@@ -23,7 +23,8 @@ import json
 import os
 from urllib.parse import quote
 from sqlalchemy.sql import func
-from uuid import UUID
+from uuid import UUID, uuid4
+import re
 
 from app.database import get_db
 from app.models.user import User
@@ -35,8 +36,10 @@ from app.core.auth import CHAT_MANAGE_PERMISSIONS, INBOX_PERMISSIONS, get_curren
 from app.core.logger import get_logger
 from app.repositories.user import UserRepository
 from app.repositories.fcm_token import FCMTokenRepository
-from pydantic import BaseModel
+from app.repositories.organization import OrganizationRepository
+from pydantic import BaseModel, EmailStr
 from app.models.role import Role
+from app.models.permission import Permission, DEFAULT_AGENT_ROLE_PERMISSIONS
 from app.services.chat_scope_roles import resolve_role
 from app.core.s3 import get_s3_signed_url, sign_s3_url, upload_file_to_s3, delete_file_from_s3
 from app.core.config import settings
@@ -119,6 +122,135 @@ async def save_upload_file(file: UploadFile, org_id: str, user_id: str) -> str:
         
         # Prefixed to match the {API_V1_STR}/uploads static mount, as store_upload does.
         return f"{settings.API_V1_STR}/uploads/user/{org_id}/{user_id}/{filename}"
+
+class RegisterRequest(BaseModel):
+    email: EmailStr
+    password: str
+    full_name: Optional[str] = None
+    organization_name: Optional[str] = None
+
+
+@router.get("/registration-status")
+async def registration_status():
+    """Whether public self-service registration is open (used by the register page)."""
+    return {"enabled": True}
+
+
+@router.post("/register", response_model=TokenResponse, status_code=status.HTTP_201_CREATED)
+async def register_user(
+    register_data: RegisterRequest,
+    db: Session = Depends(get_db)
+):
+    """Public self-service registration.
+
+    Every registration opens a new tenant: an organization with the default
+    Admin/Agent roles, with the registrant as its Admin. Unlike the one-shot
+    setup endpoint (POST /organizations), this stays open after the first
+    organization exists. Authentication itself still happens at /users/login.
+    """
+    try:
+        if HAS_EMAIL_VALIDATION:
+            ensure_not_disposable(register_data.email)
+
+        user_repo = UserRepository(db)
+        if user_repo.get_user_by_email(register_data.email):
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="Email already registered"
+            )
+
+        # The domain slug only needs to be unique — renameable later in settings.
+        email_local = re.sub(r'[^a-z0-9-]', '-', register_data.email.split('@')[0].lower()).strip('-')[:40] or 'org'
+        domain = f"{email_local}-{uuid4().hex[:8]}"
+
+        org_repo = OrganizationRepository(db)
+        organization = org_repo.create_organization(
+            name=register_data.organization_name or f"{register_data.full_name or email_local}'s Organization",
+            domain=domain
+        )
+
+        # Seed the default permission set (get-or-create by name).
+        permissions = {}
+        for name, description in Permission.default_permissions():
+            perm = db.query(Permission).filter(Permission.name == name).first()
+            if not perm:
+                perm = Permission(name=name, description=description)
+                db.add(perm)
+                db.flush()
+            permissions[name] = perm
+
+        # Admin gets everything; Agent stays the default role for later invites.
+        admin_role = Role(
+            name="Admin",
+            description="Full access to all features",
+            organization_id=organization.id,
+            is_default=False
+        )
+        admin_role.permissions = list(permissions.values())
+        db.add(admin_role)
+
+        agent_role = Role(
+            name="Agent",
+            description="Access to assigned chats and the unclaimed AI queue",
+            organization_id=organization.id,
+            is_default=True
+        )
+        agent_role.permissions = [
+            permissions[name] for name in DEFAULT_AGENT_ROLE_PERMISSIONS
+        ]
+        db.add(agent_role)
+        db.flush()
+
+        new_user = User(
+            email=register_data.email,
+            full_name=register_data.full_name or email_local,
+            hashed_password=User.get_password_hash(register_data.password),
+            organization_id=organization.id,
+            role_id=admin_role.id,
+            is_active=True
+        )
+        db.add(new_user)
+        db.commit()
+        db.refresh(new_user)
+
+        # The new org's domain must be CORS-allowed without a restart.
+        update_cors_middleware(app)
+
+        # Auto-login: issue the same token payload as /users/login so the
+        # frontend can enter the workspace straight after registering.
+        token_data = {"sub": str(new_user.id), "org": str(new_user.organization_id)}
+        return {
+            "access_token": create_access_token(token_data),
+            "refresh_token": create_refresh_token(token_data),
+            "token_type": "bearer",
+            "user": {
+                "id": new_user.id,
+                "email": new_user.email,
+                "full_name": new_user.full_name,
+                "organization_id": new_user.organization_id,
+                "profile_pic": new_user.profile_pic,
+                "is_online": new_user.is_online,
+                "last_seen": new_user.last_seen,
+                "is_active": new_user.is_active,
+                "role": admin_role.to_dict()
+            }
+        }
+    except HTTPException:
+        db.rollback()
+        raise
+    except Exception as e:
+        db.rollback()
+        logger.error(f"Error registering user: {str(e)}")
+        if "duplicate key value violates unique constraint" in str(e):
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="Email already registered"
+            )
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=str(e)
+        )
+
 
 @router.post("", response_model=UserResponse)
 async def create_user(

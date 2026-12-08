@@ -119,7 +119,7 @@ export async function resetUserPassword(id: string, newPassword: string): Promis
 }
 
 export async function updateUserProfile(id: string, profileData: Partial<User>): Promise<User> {
-  const response = await api.put(`users/${id}/profile`, profileData)
+  const response = await api.put(`/users/${id}`, profileData)
   return response.data
 }
 

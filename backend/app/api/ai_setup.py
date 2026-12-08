@@ -26,6 +26,10 @@ from app.agents.chat_agent import ChatAgent
 from app.models.schemas.ai_config import AIConfigCreate, AIConfigResponse, AISetupResponse, AIConfigUpdate
 from sqlalchemy.orm import Session
 import os
+from typing import Dict, Optional
+
+from pydantic import BaseModel, SecretStr
+from app.core.security import decrypt_api_key
 
 from app.models.ai_config import AIModelType
 from app.core.model_catalog import is_known_provider, list_providers
@@ -363,6 +367,77 @@ async def update_ai_config(
             status_code=500,
             detail="Failed to update AI configuration"
         )
+
+
+class AITestRequest(BaseModel):
+    model_type: str
+    model_name: str
+    api_key: Optional[SecretStr] = None
+    settings: Optional[Dict] = None
+
+
+@router.post("/test")
+async def test_ai_connection(
+    payload: AITestRequest,
+    current_user: User = Depends(require_permissions("manage_ai_config")),
+    db: Session = Depends(get_db),
+):
+    """Live-test provider connectivity for a given provider/model/api-key.
+
+    Always returns HTTP 200 with a {success, latency_ms, message, error} body so
+    the AISetup UI can render a friendly result instead of a raw transport error.
+    When no api_key is supplied, the organization's stored (encrypted) key is used
+    so the user does not have to re-enter it just to run a connectivity probe.
+    """
+    import time as _time
+
+    started = _time.perf_counter()
+
+    api_key = payload.api_key.get_secret_value().strip() if payload.api_key else ""
+    if not api_key:
+        stored = AIConfigRepository(db).get_active_config(current_user.organization_id)
+        if stored and stored.encrypted_api_key:
+            try:
+                api_key = decrypt_api_key(stored.encrypted_api_key)
+            except Exception:
+                api_key = ""
+
+    if not api_key:
+        return {
+            "success": False,
+            "error": "未提供 API Key，且当前组织没有已保存的密钥",
+        }
+
+    if not is_known_provider((payload.model_type or "").upper()):
+        return {
+            "success": False,
+            "error": f"不支持的模型提供方：{payload.model_type}",
+        }
+
+    try:
+        is_valid = await ChatAgent.test_api_key(
+            api_key=api_key,
+            model_type=payload.model_type,
+            model_name=payload.model_name,
+        )
+    except ValueError as e:
+        return {"success": False, "error": str(e)}
+    except Exception as e:
+        logger.error(f"AI connectivity test error: {str(e)}")
+        return {"success": False, "error": f"连接失败：{e}"}
+
+    latency_ms = round((_time.perf_counter() - started) * 1000)
+    if is_valid:
+        return {
+            "success": True,
+            "latency_ms": latency_ms,
+            "message": f"握手成功 · 响应延迟 {latency_ms}ms",
+        }
+    return {
+        "success": False,
+        "latency_ms": latency_ms,
+        "error": "连接失败：API Key 无效或无权访问所选模型",
+    }
 
 
 def validate_model_selection(model_type: str, model_name: str):

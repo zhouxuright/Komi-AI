@@ -4,10 +4,13 @@ set -e
 # Set environment variable to prevent tokenizer deadlock warnings
 export TOKENIZERS_PARALLELISM=false
 
-# Wait for PostgreSQL to be ready
-echo "Waiting for PostgreSQL..."
-while ! nc -z db 5432; do
-  sleep 0.1
+# Wait for PostgreSQL to be ready. Resolve host/port from DATABASE_URL so this
+# also works outside docker-compose (e.g. Render managed Postgres).
+DB_HOST=$(python -c "import os,urllib.parse as u; print(u.urlparse(os.environ['DATABASE_URL']).hostname or 'localhost')")
+DB_PORT=$(python -c "import os,urllib.parse as u; print(u.urlparse(os.environ['DATABASE_URL']).port or 5432)")
+echo "Waiting for PostgreSQL at ${DB_HOST}:${DB_PORT}..."
+while ! nc -z "$DB_HOST" "$DB_PORT"; do
+  sleep 0.5
 done
 echo "PostgreSQL is ready!"
 
@@ -29,7 +32,9 @@ fi
 
 # Run migrations
 echo "Running database migrations..."
-alembic upgrade head
+# The migration tree has several unmerged heads, so `upgrade head` aborts with
+# "Multiple head revisions are present". `upgrade heads` applies every branch.
+alembic upgrade heads
 
 # Use only 2 workers to reduce resource usage and database connection issues
 WORKERS=1
