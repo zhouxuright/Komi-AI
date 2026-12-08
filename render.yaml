@@ -14,7 +14,7 @@ services:
     runtime: docker
     dockerfilePath: ./Dockerfile
     dockerContext: .
-    plan: standard
+    plan: 1c-2g
     region: singapore
     healthCheckPath: /health
     envVars:
@@ -23,7 +23,8 @@ services:
           name: komi-db
           property: connectionString
       - key: REDIS_URL
-        fromDatabase:
+        fromService:
+          type: keyvalue
           name: komi-redis
           property: connectionString
       - key: REDIS_ENABLED
@@ -58,6 +59,14 @@ services:
       - key: EMBEDDING_SEQUENTIAL_FALLBACK
         value: "true"
 
+  # ---- Key Value (Redis) for caching and socket fan-out ----
+  - type: keyvalue
+    name: komi-redis
+    plan: free
+    region: singapore
+    maxmemoryPolicy: allkeys-lru
+    ipAllowList: []
+
   # ---- Vue3 frontend (Vite build, served as a static site) ----
   - type: web
     name: komi-ai-web
@@ -80,14 +89,10 @@ services:
         value: https://komi-ai-web.onrender.com
 
 databases:
+  # Render Postgres only — Key Value instances belong in `services` above.
   - name: komi-db
     databaseName: komi
     user: komi
     plan: free
-    postgresMajorVersion: "16"
-    ipAllowList: []
-
-  - name: komi-redis
-    plan: free
-    maxmemoryPolicy: allkeys-lru
+    region: singapore
     ipAllowList: []
