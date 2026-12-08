@@ -77,7 +77,7 @@ services:
     runtime: static
     rootDir: frontend
     autoDeploy: true
-    buildCommand: npm ci && npm run build-only
+    buildCommand: npm ci && npm run build-only && node scripts/write-runtime-config.js
     staticPublishPath: ./dist
     routes:
       - type: rewrite
