@@ -90,10 +90,9 @@ boto3
 
 groq
 
---extra-index-url https://download.pytorch.org/whl/cpu
-torch==2.8.0+cpu
-transformers==4.57.1
-sentence-transformers==5.1.1
+# Embeddings run on fastembed (ONNX). torch/transformers/sentence-transformers
+# were only used by scripts/preload_models.py and cost ~1.5 GB of image plus
+# ~300 MB RSS at import — too much for a 512 MB instance.
 
 fastembed==0.7.3
 

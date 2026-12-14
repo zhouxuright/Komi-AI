@@ -28,10 +28,19 @@ logging.basicConfig(level=logging.INFO, format='%(asctime)s - %(levelname)s - %(
 logger = logging.getLogger(__name__)
 
 def preload_sentence_transformer():
-    """Preload the sentence transformer model to avoid runtime issues"""
+    """Preload the sentence transformer model to avoid runtime issues.
+
+    Optional: the production image ships without torch, so a missing
+    sentence-transformers is a skip rather than a failure.
+    """
     try:
         from sentence_transformers import SentenceTransformer
-        
+    except ImportError:
+        logger.info("sentence-transformers not installed; skipping preload (fastembed handles embeddings)")
+        return True
+
+    try:
+
         # Get model ID from environment or use default
         model_id = os.getenv("EMBEDDING_MODEL_ID", "sentence-transformers/all-MiniLM-L6-v2")
         
