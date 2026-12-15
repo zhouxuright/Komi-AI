@@ -326,9 +326,14 @@ async def root():
 
 @app.api_route("/health", methods=["GET"], operation_id="get_health_check")
 async def get_health_check():
+    # inline_workers lets us confirm from outside whether this instance is
+    # consuming the knowledge/FAQ queues (empty when a separate worker owns them).
+    from app.workers.inline_workers import running_worker_names
     return {
         "status": "healthy",
-        "version": settings.VERSION
+        "version": settings.VERSION,
+        "environment": settings.ENVIRONMENT,
+        "inline_workers": running_worker_names(),
     }
 
 @app.api_route("/health", methods=["HEAD"], operation_id="head_health_check")

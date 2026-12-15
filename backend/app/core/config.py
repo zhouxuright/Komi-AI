@@ -202,14 +202,12 @@ class Settings(BaseSettings):
     CONTEXT_WINDOW_MAX_TOKENS: int = int(
         os.getenv("CONTEXT_WINDOW_MAX_TOKENS", "16000"))
 
-    # 队列消费循环是否跑在 web 进程内。默认只在 production 打开：Render 免费层
-    # 没有 background worker，必须由 web 进程自己消费；本地 compose 已经有
-    # knowledge_processor 容器（ENVIRONMENT=development），双开会重复处理同一批
-    # 任务。显式设置 ENABLE_INLINE_WORKERS 时以显式值为准。
+    # 队列消费循环是否跑在 web 进程内。默认开启：Render 免费层没有 background
+    # worker，必须由 web 自己消费，否则 FAQ/知识库任务会永远停在 pending。
+    # 有多容器 worker 的部署要显式设为 false（docker-compose 已设），否则两边会
+    # 重复处理同一批任务。
     ENABLE_INLINE_WORKERS: bool = os.getenv(
-        "ENABLE_INLINE_WORKERS",
-        "true" if os.getenv("ENVIRONMENT", "development").lower() == "production" else "false",
-    ).lower() == "true"
+        "ENABLE_INLINE_WORKERS", "true").lower() == "true"
     INLINE_KNOWLEDGE_POLL_SECONDS: int = int(
         os.getenv("INLINE_KNOWLEDGE_POLL_SECONDS", "30"))
     INLINE_FAQ_POLL_SECONDS: int = int(

@@ -79,6 +79,11 @@ def start_inline_workers() -> None:
     )
 
 
+def running_worker_names() -> List[str]:
+    """Names of the loops alive in this process (exposed on /health)."""
+    return [task.get_name() for task in _tasks if not task.done()]
+
+
 async def stop_inline_workers() -> None:
     """Cancel the loops on shutdown so an in-flight job is reaped, not orphaned."""
     tasks, _tasks[:] = list(_tasks), []

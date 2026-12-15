@@ -30,6 +30,9 @@ services:
       # Development mode
       - DEBUG=True
       - ENVIRONMENT=development
+      # This stack runs knowledge_processor/ticket_investigator/crm_sync as
+      # separate containers, so the web process must NOT consume the queues too.
+      - ENABLE_INLINE_WORKERS=false
       # HuggingFace caching configuration
       - HF_HOME=/app/.cache/huggingface
       - TRANSFORMERS_CACHE=/app/.cache/huggingface/transformers
