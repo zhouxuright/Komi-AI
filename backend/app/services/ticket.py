@@ -71,16 +71,12 @@ NATIVE_INTEGRATION_TYPE = "NATIVE"
 # stats because CSAT responses are sparse.
 CSAT_WINDOW_DAYS = 30
 
-_embedder = None
-
 
 def _get_embedder():
-    """Lazy module-level FastEmbed embedder (local model, no API cost)."""
-    global _embedder
-    if _embedder is None:
-        from agno.embedder.fastembed import FastEmbedEmbedder
-        _embedder = FastEmbedEmbedder()
-    return _embedder
+    """Shared FastEmbed embedder (single ONNX session per process)."""
+    from app.knowledge.embedder import get_shared_embedder
+
+    return get_shared_embedder()
 
 
 def embed_ticket_text(title: str, description: Optional[str]) -> Optional[List[float]]:

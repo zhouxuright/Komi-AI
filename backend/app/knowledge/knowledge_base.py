@@ -41,7 +41,7 @@ import requests
 import asyncio
 from urllib.parse import urlparse
 from uuid import UUID
-from agno.embedder.fastembed import FastEmbedEmbedder
+from app.knowledge.embedder import get_shared_embedder
 
 # Try to import enterprise modules
 try:
@@ -68,9 +68,7 @@ class KnowledgeManager:
         table_name = f"d_{org_id}"
         
         # Use FastEmbedEmbedder instead of SentenceTransformerEmbedder
-        embedder = FastEmbedEmbedder(
-            id=settings.FASTEMBED_MODEL
-        )
+        embedder = get_shared_embedder()
         
         # Dimensions will be automatically set by the model
 
