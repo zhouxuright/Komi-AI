@@ -33,6 +33,7 @@ from agno.document.base import Document
 from agno.document.reader.website_reader import WebsiteReader
 from app.core.logger import get_logger
 from app.knowledge.crawl4ai_fallback import get_crawl4ai_fallback
+from app.knowledge.chunking import chunk_document
 from app.knowledge.content_summarizer import get_content_summarizer
 from app.knowledge.crawl_scope import (
     DEFAULT_CRAWL_SCOPE,
@@ -1142,15 +1143,19 @@ class EnhancedWebsiteReader(WebsiteReader):
         def on_document_created(page_url: str, content: str):
             index = len(documents) + 1
             document = self._create_document_from_content(page_url, content, url, index)
-            documents.append(document)
-            
-            # Call vector DB callback if provided
-            if vector_db_callback:
-                try:
-                    vector_db_callback(document)
-                    logger.info(f"✓ Document {document.id} successfully sent to vector DB")
-                except Exception as e:
-                    logger.error(f"Error sending document {document.id} to vector DB: {str(e)}")
+            # A crawled page is routinely longer than the embedder's window, so
+            # store it as ~KB_CHUNK_SIZE chunks (ids ``<page>_1``, ``<page>_2`` …
+            # which page_editor groups back into one page via PAGE_ID_EXPR).
+            for chunk in chunk_document(document):
+                documents.append(chunk)
+
+                # Call vector DB callback if provided
+                if vector_db_callback:
+                    try:
+                        vector_db_callback(chunk)
+                        logger.info(f"✓ Document {chunk.id} successfully sent to vector DB")
+                    except Exception as e:
+                        logger.error(f"Error sending document {chunk.id} to vector DB: {str(e)}")
         
         # Crawl website with the callback for immediate document processing
         self.crawl(url, on_document_callback=on_document_created, on_url_crawled_callback=url_crawled_callback)

@@ -15,9 +15,10 @@ limitations under the License.
 """
 
 from agno.knowledge.pdf import PDFKnowledgeBase, PDFImageReader, PDFReader
-from agno.knowledge.pdf_url import PDFUrlKnowledgeBase
+from agno.knowledge.pdf_url import PDFUrlKnowledgeBase, PDFUrlReader
 from agno.vectordb.pgvector import PgVector, SearchType
 from app.knowledge.optimized_pgvector import OptimizedPgVector
+from app.knowledge.chunking import KBChunkingStrategy
 from app.core.config import settings
 from app.core.logger import get_logger
 from app.knowledge.crawl_scope import DEFAULT_CRAWL_SCOPE
@@ -122,10 +123,14 @@ class KnowledgeManager:
                 # Check if the URL ends with .pdf
                 if url.lower().endswith('.pdf'):
                     logger.info(f"PDF URL detected, adding to knowledge base: {url}")
-                    # Use EnhancedPDFUrlKnowledgeBase for direct PDF URLs
+                    # Use EnhancedPDFUrlKnowledgeBase for direct PDF URLs.
+                    # The reader chunks each page into ~KB_CHUNK_SIZE characters
+                    # instead of agno's 5000-char default, which the Chinese
+                    # embedder would truncate anyway.
                     knowledge_base = EnhancedPDFUrlKnowledgeBase(
                         urls=[url],  # Pass single URL in a list
-                        vector_db=self.vector_db
+                        vector_db=self.vector_db,
+                        reader=PDFUrlReader(chunking_strategy=KBChunkingStrategy()),
                     )
                     # Extract filename from URL and remove extension
                     filename = os.path.splitext(os.path.basename(url))[0]
@@ -292,7 +297,11 @@ class KnowledgeManager:
                         knowledge_base = EnhancedPDFKnowledgeBase(
                             path=path_to_use,
                             vector_db=self.vector_db,
-                            reader=PDFReader(chunk=chunk) if not reader else reader
+                            reader=PDFReader(
+                                chunk=chunk,
+                                chunking_strategy=KBChunkingStrategy(),
+                            )
+                            if not reader else reader
                         )
                         if filename is None:
                             filename = os.path.splitext(os.path.basename(file_path))[0]
@@ -318,7 +327,10 @@ class KnowledgeManager:
                         knowledge_base = EnhancedPDFKnowledgeBase(
                             path=path_to_use,
                             vector_db=self.vector_db,
-                            reader=PDFImageReader(chunk=chunk)
+                            reader=PDFImageReader(
+                                chunk=chunk,
+                                chunking_strategy=KBChunkingStrategy(),
+                            )
                         )
                         if filename is None:
                             filename = os.path.splitext(os.path.basename(file_path))[0]

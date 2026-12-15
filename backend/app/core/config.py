@@ -163,6 +163,35 @@ class Settings(BaseSettings):
     KB_BATCH_SIZE: int = int(os.getenv("KB_BATCH_SIZE", "5"))
     KB_OPTIMIZE_ON: int = int(os.getenv("KB_OPTIMIZE_ON", "1000"))
 
+    # Chunking (P0). One chunk ≈ KB_CHUNK_SIZE characters with KB_CHUNK_OVERLAP
+    # characters shared with the next one. 500–800 chars keeps a Chinese chunk
+    # inside the embedder's window while still holding a whole FAQ answer.
+    # Re-ingest existing sources (delete + re-add) after changing these — old
+    # rows keep the size they were written with.
+    KB_CHUNK_SIZE: int = int(os.getenv("KB_CHUNK_SIZE", "700"))
+    KB_CHUNK_OVERLAP: int = int(os.getenv("KB_CHUNK_OVERLAP", "100"))
+
+    # Hybrid retrieval (P0): vector recall + keyword(ILIKE) recall fused with RRF.
+    KB_VECTOR_TOP_K: int = int(os.getenv("KB_VECTOR_TOP_K", "8"))
+    KB_KEYWORD_TOP_K: int = int(os.getenv("KB_KEYWORD_TOP_K", "8"))
+    KB_KEYWORD_MAX_TERMS: int = int(os.getenv("KB_KEYWORD_MAX_TERMS", "12"))
+    KB_RESULT_LIMIT: int = int(os.getenv("KB_RESULT_LIMIT", "3"))
+
+    # Conversation slots (order id / email / phone / product) kept across turns.
+    CONVERSATION_SLOT_TTL_SECONDS: int = int(os.getenv("CONVERSATION_SLOT_TTL_SECONDS", str(7 * 24 * 3600)))
+
+    # Rolling conversation summary (P0 context engineering). Once a session has
+    # more than TRIGGER_MESSAGES turns, everything older than the last KEEP
+    # messages is folded into a summary of at most MAX_CHARS characters.
+    CONVERSATION_SUMMARY_TRIGGER_MESSAGES: int = int(
+        os.getenv("CONVERSATION_SUMMARY_TRIGGER_MESSAGES", "10"))
+    CONVERSATION_SUMMARY_KEEP_MESSAGES: int = int(
+        os.getenv("CONVERSATION_SUMMARY_KEEP_MESSAGES", "8"))
+    CONVERSATION_SUMMARY_MAX_CHARS: int = int(
+        os.getenv("CONVERSATION_SUMMARY_MAX_CHARS", "200"))
+    CONVERSATION_SUMMARY_TTL_SECONDS: int = int(
+        os.getenv("CONVERSATION_SUMMARY_TTL_SECONDS", str(7 * 24 * 3600)))
+
     # Hard ceiling on a single agent run (model + tool calls). A stuck run is
     # cancelled instead of hanging the chat handler forever (issue #269).
     AGENT_RUN_TIMEOUT: int = int(os.getenv("AGENT_RUN_TIMEOUT", "90"))

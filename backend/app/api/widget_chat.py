@@ -56,6 +56,12 @@ from app.services.human_routing import (
 )
 from app.services.lead_capture import record_lead_from_response
 from app.services.message_delivery import deliver_to_customer
+from app.services.conversation_slots import format_slots_context, update_slots_from_text
+from app.services.conversation_summary import (
+    format_summary_context,
+    get_summary,
+    schedule_conversation_summary,
+)
 from app.channels.constants import is_widget_channel
 from app.repositories.rating import RatingRepository
 from app.services.ticket_csat import record_conversation_rating
@@ -564,6 +570,16 @@ async def handle_widget_chat(sid, data):
         elif ai_replies_enabled and active_session.status == SessionStatus.OPEN and active_session.user_id is None: # open and user has not taken over
             await _emit_bot_typing(session_id)
             logger.debug(f"Initializing chat agent for model {session['ai_config'].model_type}")
+
+            # 跨轮槽位：先吸收本条消息里的订单号/邮箱/手机号，再把已知信息注入
+            # system prompt，让“这个/我的订单”在后续轮次仍有指向。
+            slot_context = format_slots_context(update_slots_from_text(session_id, message))
+            # 早期轮次的滚动摘要（已滑出 num_history_responses 窗口的内容）。
+            summary_context = format_summary_context(get_summary(session_id))
+            extra_context = "\n\n".join(
+                part for part in (summary_context, slot_context) if part
+            ) or None
+
             # Initialize chat agent with async factory method for MCP tools support
             chat_agent = await ChatAgent.create_async(
                 api_key=decrypt_api_key(session['ai_config'].encrypted_api_key),
@@ -573,7 +589,8 @@ async def handle_widget_chat(sid, data):
                 agent_id=session['agent_id'],
                 customer_id=customer_id,
                 session_id=session_id,
-                source=session.get('source')
+                source=session.get('source'),
+                extra_context=extra_context,
             )
             try:
                 # Get response from ai agent (this already handles end chat internally)
@@ -585,6 +602,14 @@ async def handle_widget_chat(sid, data):
                     customer_id=customer_id)
             finally:
                 await chat_agent.safe_cleanup_mcp_tools()
+
+            # 会话摘要：后台滚动更新，不阻塞本条回复。
+            schedule_conversation_summary(
+                session_id=session_id,
+                model_type=session['ai_config'].model_type,
+                model_name=session['ai_config'].model_name,
+                api_key=decrypt_api_key(session['ai_config'].encrypted_api_key),
+            )
         elif active_session.status == SessionStatus.TRANSFERRED and active_session.user_id is None: # transferred and user has not taken over
             await _emit_bot_typing(session_id)
             logger.debug(f"Transferring chat to human for session {session_id}")

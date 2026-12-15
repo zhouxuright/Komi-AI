@@ -35,6 +35,7 @@ from sqlalchemy import text
 from sqlalchemy.orm import Session
 
 from app.core.logger import get_logger
+from app.knowledge.chunking import chunk_document
 from app.knowledge.knowledge_base import KnowledgeManager
 from app.models.knowledge import Knowledge, SourceType
 from app.models.knowledge_to_agent import KnowledgeToAgent
@@ -238,9 +239,18 @@ def create_text_source(
     agent_ids = [str(agent_id)] if agent_id else []
 
     # Embed first — an embedding failure then creates no source row at all.
-    doc = embed_document(
-        manager, title, title, content, {"agent_id": agent_ids, "url": title, "title": title}
+    # The pasted text is chunked so each stored row is one answerable unit
+    # (~KB_CHUNK_SIZE chars with overlap) instead of the whole document.
+    page = Document(
+        name=title,
+        id=title,
+        content=content,
+        meta_data={"agent_id": agent_ids, "url": title, "title": title},
     )
+    docs = [
+        embed_document(manager, title, chunk.id, chunk.content, chunk.meta_data)
+        for chunk in chunk_document(page)
+    ]
 
     repo = KnowledgeRepository(db)
     # KnowledgeRepository.create dedupes on (org, source); track whether the row
@@ -263,7 +273,7 @@ def create_text_source(
         # upsert (not insert) is idempotent on the id, so a raced duplicate title
         # overwrites its own chunk instead of raising a duplicate-key error.
         manager.vector_db.upsert(
-            [doc],
+            docs,
             filters={"name": title, "agent_id": agent_ids, "org_id": str(organization_id)},
         )
     except Exception:
@@ -294,10 +304,19 @@ def insert_subpage(
     if url:
         meta_data["url"] = url
     manager = get_manager(knowledge.organization_id)
-    doc = embed_document(manager, knowledge.source, subpage_name, content, meta_data)
+    page = Document(
+        name=knowledge.source,
+        id=subpage_name,
+        content=content,
+        meta_data=meta_data,
+    )
+    docs = [
+        embed_document(manager, knowledge.source, chunk.id, chunk.content, chunk.meta_data)
+        for chunk in chunk_document(page)
+    ]
     filters = {
         "name": knowledge.source,
         "agent_id": agent_ids,
         "org_id": str(knowledge.organization_id),
     }
-    manager.vector_db.insert([doc], filters=filters)
+    manager.vector_db.insert(docs, filters=filters)

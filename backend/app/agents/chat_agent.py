@@ -345,7 +345,7 @@ class ChatAgent(ChatAgentMCPMixin):
         if org_id and agent_id:
             logger.debug(f"Initializing knowledge search tool for agent_id: {agent_id} and org_id: {org_id} and source: {source}")
             knowledge_tool = KnowledgeSearchByAgent(
-                agent_id=agent_id, org_id=org_id, source=source)
+                agent_id=agent_id, org_id=org_id, source=source, session_id=session_id)
             self.knowledge_tool = knowledge_tool
             tools.append(knowledge_tool)
             
