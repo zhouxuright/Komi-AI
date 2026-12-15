@@ -1,0 +1,274 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+<meta name="theme-color" content="#4f46e5" />
+<title>Komi AI 智能客服</title>
+<style>
+  :root {
+    --brand: #4f46e5;
+    --brand-deep: #4338ca;
+    --bg: #f5f6fa;
+    --surface: #ffffff;
+    --text: #0f172a;
+    --muted: #64748b;
+    --line: #e2e8f0;
+  }
+  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+  html, body { height: 100%; margin: 0; }
+  body {
+    font-family: -apple-system, BlinkMacSystemFont, "PingFang SC", "Microsoft YaHei", sans-serif;
+    background: var(--bg); color: var(--text);
+    display: flex; flex-direction: column;
+    height: 100dvh; overflow: hidden;
+  }
+  header {
+    flex: 0 0 auto;
+    padding: calc(env(safe-area-inset-top) + 14px) 16px 14px;
+    background: linear-gradient(135deg, var(--brand) 0%, #7c3aed 100%);
+    color: #fff; display: flex; align-items: center; gap: 12px;
+    box-shadow: 0 4px 16px rgba(79, 70, 229, .22);
+  }
+  .avatar {
+    width: 40px; height: 40px; border-radius: 14px;
+    background: rgba(255,255,255,.18);
+    display: flex; align-items: center; justify-content: center;
+    font-size: 18px; backdrop-filter: blur(6px);
+  }
+  .who { flex: 1; min-width: 0; }
+  .who h1 { font-size: 15px; margin: 0 0 3px; font-weight: 600; letter-spacing: .2px; }
+  .status { font-size: 11px; opacity: .82; display: flex; align-items: center; gap: 5px; }
+  .dot { width: 6px; height: 6px; border-radius: 50%; background: #34d399; box-shadow: 0 0 0 3px rgba(52,211,153,.25); }
+  .dot.off { background: #fbbf24; box-shadow: 0 0 0 3px rgba(251,191,36,.22); }
+
+  main {
+    flex: 1 1 auto; overflow-y: auto; padding: 18px 14px 8px;
+    display: flex; flex-direction: column; gap: 12px;
+    -webkit-overflow-scrolling: touch;
+  }
+  .row { display: flex; gap: 8px; max-width: 86%; animation: rise .22s ease both; }
+  .row.bot { align-self: flex-start; }
+  .row.user { align-self: flex-end; flex-direction: row-reverse; }
+  @keyframes rise { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
+
+  .bubble {
+    padding: 11px 14px; border-radius: 16px; font-size: 14.5px; line-height: 1.6;
+    white-space: pre-wrap; word-break: break-word;
+  }
+  .bot .bubble { background: var(--surface); border: 1px solid var(--line); border-top-left-radius: 5px; box-shadow: 0 2px 8px rgba(15,23,42,.05); }
+  .user .bubble { background: linear-gradient(135deg, var(--brand) 0%, #6366f1 100%); color: #fff; border-top-right-radius: 5px; box-shadow: 0 4px 14px rgba(79,70,229,.28); }
+
+  .avatar-sm {
+    flex: 0 0 30px; width: 30px; height: 30px; border-radius: 10px; margin-top: 2px;
+    background: #eef2ff; color: var(--brand); font-size: 14px;
+    display: flex; align-items: center; justify-content: center;
+  }
+
+  .typing { display: inline-flex; gap: 4px; align-items: center; padding: 4px 2px; }
+  .typing i { width: 6px; height: 6px; border-radius: 50%; background: #a5b4fc; animation: blink 1.2s infinite; }
+  .typing i:nth-child(2) { animation-delay: .18s; }
+  .typing i:nth-child(3) { animation-delay: .36s; }
+  @keyframes blink { 0%,60%,100% { opacity: .28; transform: translateY(0); } 30% { opacity: 1; transform: translateY(-2px); } }
+
+  .caret::after { content: "▍"; margin-left: 1px; animation: caret 1s steps(2, start) infinite; }
+  @keyframes caret { 0%,50% { opacity: 1; } 50.01%,100% { opacity: 0; } }
+
+  footer {
+    flex: 0 0 auto; padding: 10px 12px calc(env(safe-area-inset-bottom) + 10px);
+    background: var(--surface); border-top: 1px solid var(--line);
+    display: flex; gap: 8px; align-items: flex-end;
+  }
+  textarea {
+    flex: 1; resize: none; border: 1px solid var(--line); background: #f8fafc;
+    border-radius: 14px; padding: 10px 13px; font-size: 14.5px; line-height: 1.45;
+    max-height: 108px; min-height: 42px; outline: none; font-family: inherit; color: var(--text);
+  }
+  textarea:focus { border-color: #a5b4fc; background: #fff; box-shadow: 0 0 0 3px rgba(99,102,241,.12); }
+  button {
+    flex: 0 0 auto; width: 44px; height: 42px; border: 0; border-radius: 13px;
+    background: linear-gradient(135deg, var(--brand) 0%, #6366f1 100%); color: #fff;
+    font-size: 16px; display: flex; align-items: center; justify-content: center;
+    box-shadow: 0 4px 12px rgba(79,70,229,.3); transition: transform .1s ease, opacity .15s ease;
+  }
+  button:active { transform: scale(.94); }
+  button:disabled { opacity: .45; box-shadow: none; }
+
+  .hint { text-align: center; font-size: 12px; color: var(--muted); padding: 10px 16px 0; }
+  .error-card { margin: 24px 16px; background: #fff; border: 1px solid #fecaca; border-radius: 14px; padding: 18px; color: #991b1b; font-size: 13.5px; line-height: 1.7; }
+  .error-card code { background: #fef2f2; padding: 1px 5px; border-radius: 4px; }
+</style>
+</head>
+<body>
+<header>
+  <div class="avatar">🤖</div>
+  <div class="who">
+    <h1 id="agentName">Komi AI 智能客服</h1>
+    <div class="status"><span class="dot" id="statusDot"></span><span id="statusText">正在连接…</span></div>
+  </div>
+</header>
+
+<main id="thread"></main>
+
+<footer>
+  <textarea id="input" rows="1" placeholder="请输入你的问题…"></textarea>
+  <button id="send" aria-label="发送">
+    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M22 2 11 13"/><path d="M22 2 15 22l-4-9-9-4 20-7Z"/></svg>
+  </button>
+</footer>
+
+<script src="https://cdn.socket.io/4.7.5/socket.io.min.js"></script>
+<script>
+(function () {
+  const params = new URLSearchParams(location.search)
+  const isLocal = ['localhost', '127.0.0.1'].includes(location.hostname)
+  const API = params.get('api') || (isLocal ? 'http://localhost:8001' : 'https://komi-ai-api.onrender.com')
+  const WIDGET_ID = params.get('w') || localStorage.getItem('komi_widget_id') || ''
+
+  const thread = document.getElementById('thread')
+  const input = document.getElementById('input')
+  const sendBtn = document.getElementById('send')
+  const statusDot = document.getElementById('statusDot')
+  const statusText = document.getElementById('statusText')
+
+  if (!WIDGET_ID) {
+    thread.innerHTML = '<div class="error-card">缺少组件标识。请在链接中带上 <code>?w=你的WidgetID</code>，例如：<br><code>/h5.html?w=xxxxxxxx</code></div>'
+    sendBtn.disabled = true
+    return
+  }
+  localStorage.setItem('komi_widget_id', WIDGET_ID)
+
+  let socket = null
+  let sessionId = ''
+  let typingEl = null
+
+  const setStatus = (text, online) => {
+    statusText.textContent = text
+    statusDot.classList.toggle('off', !online)
+  }
+
+  const scrollBottom = () => { thread.scrollTop = thread.scrollHeight }
+
+  const addMessage = (text, who) => {
+    const row = document.createElement('div')
+    row.className = 'row ' + who
+    if (who === 'bot') {
+      const av = document.createElement('div')
+      av.className = 'avatar-sm'
+      av.textContent = '🤖'
+      row.appendChild(av)
+    }
+    const bubble = document.createElement('div')
+    bubble.className = 'bubble'
+    bubble.textContent = text
+    row.appendChild(bubble)
+    thread.appendChild(row)
+    scrollBottom()
+    return bubble
+  }
+
+  // 打字机：逐字显现（真流式未启用时的客户端效果）
+  const typeOut = (el, full) => {
+    const reduce = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches
+    if (reduce || !full) { el.textContent = full; return }
+    el.textContent = ''
+    el.classList.add('caret')
+    let i = 0
+    const step = () => {
+      i += 1
+      el.textContent = full.slice(0, i)
+      scrollBottom()
+      if (i < full.length) {
+        setTimeout(step, full[i - 1] === ' ' ? 24 : 13)
+      } else {
+        el.classList.remove('caret')
+      }
+    }
+    step()
+  }
+
+  const showTyping = () => {
+    if (typingEl) return
+    typingEl = document.createElement('div')
+    typingEl.className = 'row bot'
+    typingEl.innerHTML = '<div class="avatar-sm">🤖</div><div class="bubble"><span class="typing"><i></i><i></i><i></i></span></div>'
+    thread.appendChild(typingEl)
+    scrollBottom()
+  }
+  const hideTyping = () => {
+    if (!typingEl) return
+    typingEl.remove()
+    typingEl = null
+  }
+
+  const send = () => {
+    const text = input.value.trim()
+    if (!text || !socket || !socket.connected) return
+    addMessage(text, 'user')
+    input.value = ''
+    input.style.height = 'auto'
+    socket.emit('chat', { message: text, session_id: sessionId })
+    sendBtn.disabled = true
+    setTimeout(() => { sendBtn.disabled = false }, 900)
+  }
+
+  const boot = async () => {
+    try {
+      setStatus('正在连接…', false)
+      const res = await fetch(API + '/api/v1/widgets/' + encodeURIComponent(WIDGET_ID) + '/conversation-token', { method: 'POST' })
+      if (!res.ok) throw new Error('HTTP ' + res.status)
+      const data = await res.json()
+      if (!data.token) throw new Error('token missing')
+
+      socket = io(API + '/widget', {
+        path: '/socket.io',
+        transports: ['websocket', 'polling'],
+        auth: { conversation_token: data.token },
+        reconnectionAttempts: 6,
+      })
+
+      socket.on('connect', () => setStatus('在线 · 通常秒回', true))
+      socket.on('disconnect', () => setStatus('连接已断开，正在重连…', false))
+
+      socket.on('session_initialized', (d) => {
+        if (d && d.session_id) sessionId = d.session_id
+      })
+
+      socket.on('bot_typing', () => showTyping())
+
+      socket.on('chat_response', (d) => {
+        if (!d || !d.message) return
+        if (d.session_id) sessionId = d.session_id
+        hideTyping()
+        const bubble = addMessage('', 'bot')
+        typeOut(bubble, String(d.message))
+      })
+
+      socket.on('error', (e) => {
+        hideTyping()
+        setStatus('服务暂不可用', false)
+        if (e && e.type === 'ai_config_missing') {
+          addMessage('该企业尚未配置 AI 模型，暂时无法自动应答。请联系管理员完成配置后再试。', 'bot')
+        }
+      })
+    } catch (err) {
+      setStatus('连接失败', false)
+      thread.innerHTML = '<div class="error-card">无法连接客服服务：' + String(err.message || err) +
+        '<br>请确认后端地址正确，或稍后刷新重试。</div>'
+    }
+  }
+
+  input.addEventListener('input', () => {
+    input.style.height = 'auto'
+    input.style.height = Math.min(input.scrollHeight, 108) + 'px'
+  })
+  input.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); send() }
+  })
+  sendBtn.addEventListener('click', send)
+
+  boot()
+})()
+</script>
+</body>
+</html>

@@ -26,6 +26,8 @@ import time
 
 from app.models.widget import Widget
 from app.models.user import User
+from app.database import get_db
+from app.repositories.widget import WidgetRepository
 
 from app.core.auth import get_current_user
 from app.database import get_db
@@ -563,6 +565,19 @@ def list_widgets(
     """List all widgets for the organization"""
     widget_repo = WidgetRepository(db)
     return widget_repo.get_widgets(current_user.organization_id)
+
+
+@router.post("/{widget_id}/conversation-token")
+def create_widget_conversation_token(widget_id: str, db: Session = Depends(get_db)):
+    """公开接口：为独立 H5 客户端签发匿名会话令牌。
+
+    嵌入组件的令牌是随 HTML 一起内联返回的；纯前端 H5 没有 HTML 渲染环节，
+    因此单独暴露一个只签发令牌的端点。令牌权限与匿名访客一致。
+    """
+    widget = WidgetRepository(db).get_widget(widget_id)
+    if not widget:
+        raise HTTPException(status_code=404, detail="Widget not found")
+    return {"token": create_conversation_token(widget_id=widget_id)}
 
 
 @router.get("/agent/{agent_id}", response_model=List[WidgetResponse])
