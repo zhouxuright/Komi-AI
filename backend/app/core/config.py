@@ -202,9 +202,14 @@ class Settings(BaseSettings):
     CONTEXT_WINDOW_MAX_TOKENS: int = int(
         os.getenv("CONTEXT_WINDOW_MAX_TOKENS", "16000"))
 
-    # 队列消费循环是否跑在 web 进程内。Render 免费层没有 background worker，
-    # 需要开启；本地/多容器部署保持关闭，避免和独立的 worker 重复消费。
-    ENABLE_INLINE_WORKERS: bool = os.getenv("ENABLE_INLINE_WORKERS", "false").lower() == "true"
+    # 队列消费循环是否跑在 web 进程内。默认只在 production 打开：Render 免费层
+    # 没有 background worker，必须由 web 进程自己消费；本地 compose 已经有
+    # knowledge_processor 容器（ENVIRONMENT=development），双开会重复处理同一批
+    # 任务。显式设置 ENABLE_INLINE_WORKERS 时以显式值为准。
+    ENABLE_INLINE_WORKERS: bool = os.getenv(
+        "ENABLE_INLINE_WORKERS",
+        "true" if os.getenv("ENVIRONMENT", "development").lower() == "production" else "false",
+    ).lower() == "true"
     INLINE_KNOWLEDGE_POLL_SECONDS: int = int(
         os.getenv("INLINE_KNOWLEDGE_POLL_SECONDS", "30"))
     INLINE_FAQ_POLL_SECONDS: int = int(
