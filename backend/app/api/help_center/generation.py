@@ -14,7 +14,8 @@ See the License for the specific language governing permissions and
 limitations under the License.
 """
 
-from typing import Optional
+import json
+from typing import List, Optional
 from uuid import uuid4
 
 from fastapi import APIRouter, Depends, File, HTTPException, Query, UploadFile
@@ -53,6 +54,9 @@ router = APIRouter()
 MIN_IMPORT_CALL_ESTIMATE = 1
 
 MAX_IMPORT_PDF_BYTES = 25 * 1024 * 1024
+# Batch ceiling for one Import-PDF request. 20 files × 25 MB is already 500 MB of
+# buffers; the queue runs them sequentially inside a single job.
+MAX_IMPORT_PDF_FILES = 20
 # Stored under its own folder so import buffers never mix with article images.
 _PDF_IMPORT_FOLDER = "help_center_imports"
 
@@ -215,39 +219,78 @@ async def start_import(
 
 @router.post("/import/pdf", response_model=GenerationJobResponse, status_code=202)
 async def start_pdf_import(
-    file: UploadFile = File(...),
+    files: List[UploadFile] = File(default=[]),
+    file: Optional[UploadFile] = File(default=None),
     current_user: User = Depends(require_permissions("manage_knowledge")),
     db: Session = Depends(get_db),
 ):
-    """Extract Q&A pairs from an uploaded PDF with the org's model. The file
-    is persisted via shared storage (the worker runs in another container)
-    and deleted after processing."""
-    from app.services.file_storage import store_upload
+    """Extract Q&A pairs from uploaded PDFs with the org's model.
 
-    content = await read_validated(
-        file,
-        max_size=MAX_IMPORT_PDF_BYTES,
-        allowed_content_types=("application/pdf",),
-        magic_prefix=PDF_MAGIC,
-        label="PDF",
-    )
-    stored = await store_upload(
-        content=content,
-        folder=_PDF_IMPORT_FOLDER,
-        file_name=f"{uuid4().hex}.pdf",
-        content_type="application/pdf",
-    )
-    # safe_filename strips traversal; keep only the readable tail for the label.
-    original = safe_filename(file.filename or "document.pdf").split("_", 1)[-1][:255]
+    Batch upload is one job, not N: enqueueing is guarded to one active job per
+    type per org, so a second file would be rejected with 409. Each file is
+    stored via shared storage (the worker runs in another container) and deleted
+    after processing; the worker drafts them one by one.
+
+    ``file`` is the legacy single-file field — kept so older clients keep working.
+    """
+    from app.services.file_storage import delete_upload, store_upload
+
+    uploads = [upload for upload in (files or []) if upload is not None]
+    if file is not None:
+        uploads.append(file)
+    if not uploads:
+        raise HTTPException(status_code=400, detail="No PDF file uploaded.")
+    if len(uploads) > MAX_IMPORT_PDF_FILES:
+        raise HTTPException(
+            status_code=400,
+            detail=f"Too many files: at most {MAX_IMPORT_PDF_FILES} per import",
+        )
+
+    stored_files = []
     try:
+        for upload in uploads:
+            content = await read_validated(
+                upload,
+                max_size=MAX_IMPORT_PDF_BYTES,
+                allowed_content_types=("application/pdf",),
+                magic_prefix=PDF_MAGIC,
+                label="PDF",
+            )
+            stored = await store_upload(
+                content=content,
+                folder=_PDF_IMPORT_FOLDER,
+                file_name=f"{uuid4().hex}.pdf",
+                content_type="application/pdf",
+            )
+            # safe_filename strips traversal; keep only the readable tail for the label.
+            original = safe_filename(upload.filename or "document.pdf").split("_", 1)[-1][:255]
+            stored_files.append({"path": stored, "name": original})
+
+        # One file keeps the legacy plain path; two or more are stored as a JSON
+        # list the worker iterates (see faq_import._pdf_job_files).
+        source_url = (
+            stored_files[0]["path"]
+            if len(stored_files) == 1
+            else json.dumps(stored_files, ensure_ascii=False)
+        )
+        source_file_name = (
+            stored_files[0]["name"]
+            if len(stored_files) == 1
+            else f"{stored_files[0]['name']} 等 {len(stored_files)} 个 PDF"
+        )
         job = _enqueue(
             db, current_user, FAQJobType.IMPORT_PDF,
-            source_url=stored, source_file_name=original,
+            source_url=source_url, source_file_name=source_file_name,
         )
     except HTTPException:
-        # Enqueue refused (plan/config/duplicate/budget) — don't leak the buffer.
-        from app.services.file_storage import delete_upload
-        await delete_upload(stored)
+        # Enqueue refused (plan/config/duplicate/budget) or a bad file — don't
+        # leak buffers already stored for this request.
+        for item in stored_files:
+            await delete_upload(item["path"])
+        raise
+    except Exception:
+        for item in stored_files:
+            await delete_upload(item["path"])
         raise
     return GenerationJobResponse.model_validate(job)
 

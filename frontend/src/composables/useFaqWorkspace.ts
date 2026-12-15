@@ -390,11 +390,13 @@ export function useFaqWorkspace(organizationId: () => string | undefined) {
     )
   }
 
-  async function submitPdfImport(file: File): Promise<boolean> {
-    if (!file) return false
+  async function submitPdfImport(files: File[]): Promise<boolean> {
+    if (!files.length) return false
     return startJob(
-      () => faqService.importPdf(file),
-      'Import started — drafts will appear when it finishes',
+      () => faqService.importPdf(files),
+      files.length > 1
+        ? `Importing ${files.length} PDFs — drafts will appear when it finishes`
+        : 'Import started — drafts will appear when it finishes',
     )
   }
 

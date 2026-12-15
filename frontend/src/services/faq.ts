@@ -169,10 +169,12 @@ export const faqService = {
     }
   },
 
-  async importPdf(file: File): Promise<FaqGenerationJob> {
+  async importPdf(files: File[]): Promise<FaqGenerationJob> {
+    if (!files.length) throw new Error('No PDF selected')
     try {
       const formData = new FormData()
-      formData.append('file', file)
+      // Sent as repeated `files` fields: the backend runs one job for the batch.
+      files.forEach((file) => formData.append('files', file))
       const response = await api.post('/help-center/import/pdf', formData, {
         headers: { 'Content-Type': 'multipart/form-data' },
       })

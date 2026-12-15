@@ -20,8 +20,9 @@ pages use the article importer (faq_article_import.py).
 """
 
 import asyncio
+import json
 from io import BytesIO
-from typing import List, Optional
+from typing import Dict, List, Optional, Tuple
 from urllib.parse import urlparse
 
 import httpx
@@ -126,6 +127,7 @@ def _split_blocks(text: str) -> List[str]:
 async def _extract_and_insert(
     db: Session, job: FAQGenerationJob, generator, text: str, source_label: str,
     mode: str = "extract",
+    progress_range: Optional[Tuple[float, float]] = None,
 ) -> int:
     """Shared LLM tail for URL/PDF imports: batch → extract → dedup → insert.
 
@@ -152,7 +154,9 @@ async def _extract_and_insert(
                 )
             return faqs
 
-    accepted = await draft_batches(db, job, batches, extract, retries_per_batch=0)
+    accepted = await draft_batches(
+        db, job, batches, extract, retries_per_batch=0, progress_range=progress_range
+    )
 
     rows = [
         FAQ(
@@ -168,7 +172,9 @@ async def _extract_and_insert(
         )
         for _batch, faq in accepted
     ]
-    return insert_draft_rows(db, job, rows)
+    return insert_draft_rows(
+        db, job, rows, progress_percentage=progress_range[1] if progress_range else 92.0
+    )
 
 
 async def run_import_job(db: Session, job: FAQGenerationJob) -> int:
@@ -209,35 +215,83 @@ def _pdf_to_text(content: bytes) -> str:
     return "\n\n".join(pages)[: settings.FAQ_IMPORT_MAX_PAGE_CHARS]
 
 
+def _pdf_job_files(job: FAQGenerationJob) -> List[Dict[str, str]]:
+    """Files to import for this job, oldest format first.
+
+    A single-file job stores the upload path in ``source_url``. A batch job
+    stores a JSON list of ``{"path", "name"}`` there — the column is a plain
+    string, so batching needed no migration and the one-active-job-per-type
+    guard keeps working (N jobs for one batch would be rejected).
+    """
+    raw = (job.source_url or "").strip()
+    if not raw:
+        return []
+    if raw.startswith("["):
+        try:
+            items = json.loads(raw)
+        except (TypeError, ValueError):
+            items = None
+        if isinstance(items, list):
+            files = [
+                {"path": str(item["path"]), "name": str(item.get("name") or "PDF")}
+                for item in items
+                if isinstance(item, dict) and item.get("path")
+            ]
+            if files:
+                return files
+            logger.warning(f"FAQ job {job.id}: empty file list payload, falling back to single file")
+    return [{"path": raw, "name": job.source_file_name or "PDF"}]
+
+
 async def run_pdf_import_job(db: Session, job: FAQGenerationJob) -> int:
-    """Execute an IMPORT_PDF job: read the stored upload (job.source_url),
-    extract text and run the shared Q&A extraction. The stored file is
-    best-effort deleted afterwards — it's an import buffer, not a document
-    library."""
+    """Execute an IMPORT_PDF job: read the stored upload(s), extract text and run
+    the shared Q&A extraction. Each file is drafted on its own so its FAQs keep
+    the file they came from as ``source_label``; a scan with no text is skipped
+    instead of failing the whole batch. The stored files are best-effort deleted
+    afterwards — they are import buffers, not a document library."""
     from app.services.file_storage import delete_upload, load_upload
 
     job_repo = FAQGenerationJobRepository(db)
-    # Captured before the try: after a DB-originated failure the ORM instance
-    # is expired and reading job attributes from the finally would raise,
-    # masking the real error and leaking the buffer.
-    stored = job.source_url
-    source_label = f"Imported from {job.source_file_name or 'PDF'}"
+    files = _pdf_job_files(job)
     # ANALYZING = fail fast on a missing model config, before file I/O.
     job_repo.update_progress(job.id, stage=FAQJobStage.ANALYZING_SOURCES, progress_percentage=5.0)
 
+    created = 0
+    extracted_any = False
     try:
         generator = build_generator(db, job.organization_id, job=job)
-        content = await load_upload(stored)
-        job_repo.update_progress(job.id, stage=FAQJobStage.EXTRACTING, progress_percentage=15.0)
-        text = await asyncio.to_thread(_pdf_to_text, content)
-        if not text.strip():
-            raise ValueError(
-                "Could not read any text from that PDF (it may be scanned images)."
+        for index, item in enumerate(files):
+            # Spread EXTRACTING→GROUPING over the batch so the bar keeps moving
+            # forward instead of restarting at 30% for every file.
+            span = (
+                15.0 + 75.0 * index / len(files),
+                15.0 + 75.0 * (index + 1) / len(files),
             )
-        # A PDF is usually documentation/marketing prose, not an existing Q&A
-        # list — generate FAQs from it rather than extracting verbatim pairs.
-        return await _extract_and_insert(
-            db, job, generator, text, source_label=source_label, mode="generate"
-        )
+            content = await load_upload(item["path"])
+            job_repo.update_progress(
+                job.id, stage=FAQJobStage.EXTRACTING, progress_percentage=span[0]
+            )
+            text = await asyncio.to_thread(_pdf_to_text, content)
+            if not text.strip():
+                logger.warning(
+                    f"FAQ job {job.id}: no extractable text in '{item['name']}', skipping"
+                )
+                continue
+            extracted_any = True
+            # A PDF is usually documentation/marketing prose, not an existing Q&A
+            # list — generate FAQs from it rather than extracting verbatim pairs.
+            created += await _extract_and_insert(
+                db, job, generator, text,
+                source_label=f"Imported from {item['name']}",
+                mode="generate",
+                progress_range=span,
+            )
     finally:
-        await delete_upload(stored)
+        for item in files:
+            await delete_upload(item["path"])
+
+    if not extracted_any:
+        raise ValueError(
+            "Could not read any text from the uploaded PDF(s) — they may be scanned images."
+        )
+    return created

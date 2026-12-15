@@ -234,11 +234,16 @@ async def draft_batches(
     batches: List[BatchT],
     extract: Callable[[BatchT, DedupState], Awaitable[List[GeneratedFAQ]]],
     retries_per_batch: int = 1,
+    progress_range: Optional[Tuple[float, float]] = None,
 ) -> List[Tuple[BatchT, GeneratedFAQ]]:
     """Shared DRAFTING stage: run `extract` per batch with retry, dedup as we
-    go, report progress 30→90%. Raises only when every batch failed."""
+    go, report progress 30→90% (or ``progress_range`` for multi-file jobs).
+    Raises only when every batch failed."""
     job_repo = FAQGenerationJobRepository(db)
-    job_repo.update_progress(job.id, stage=FAQJobStage.DRAFTING, progress_percentage=30.0)
+    progress_start, progress_end = progress_range or (30.0, 90.0)
+    job_repo.update_progress(
+        job.id, stage=FAQJobStage.DRAFTING, progress_percentage=progress_start
+    )
     dedup = DedupState(FAQRepository(db).get_existing_questions(job.organization_id))
 
     accepted: List[Tuple[BatchT, GeneratedFAQ]] = []
@@ -258,7 +263,9 @@ async def draft_batches(
         else:
             accepted.extend((batch, faq) for faq in dedup.accept_new(faqs))
         job_repo.update_progress(
-            job.id, progress_percentage=30.0 + 60.0 * (index + 1) / len(batches)
+            job.id,
+            progress_percentage=progress_start
+            + (progress_end - progress_start) * (index + 1) / len(batches),
         )
     if batches and failures == len(batches):
         # Surface the underlying provider error (e.g. an unsupported/decommissioned
@@ -268,10 +275,15 @@ async def draft_batches(
     return accepted
 
 
-def insert_draft_rows(db: Session, job: FAQGenerationJob, rows: List[FAQ]) -> int:
+def insert_draft_rows(
+    db: Session,
+    job: FAQGenerationJob,
+    rows: List[FAQ],
+    progress_percentage: float = 92.0,
+) -> int:
     """Shared GROUPING stage tail: bulk-insert the drafted rows."""
     FAQGenerationJobRepository(db).update_progress(
-        job.id, stage=FAQJobStage.GROUPING, progress_percentage=92.0
+        job.id, stage=FAQJobStage.GROUPING, progress_percentage=progress_percentage
     )
     if rows:
         FAQRepository(db).bulk_create(rows)

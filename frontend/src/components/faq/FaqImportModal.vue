@@ -29,13 +29,15 @@ const props = defineProps<{
 const emit = defineEmits<{
   close: []
   submit: [url: string, mode: FaqImportMode, preserveUrls: boolean]
-  'submit-pdf': [file: File]
+  'submit-pdf': [files: File[]]
 }>()
 
 const url = ref('')
 const mode = ref<FaqImportMode>('qa')
-const pdfFile = ref<File | null>(null)
+// Batch: the backend runs one job for the whole list (one active job per type).
+const pdfFiles = ref<File[]>([])
 const MAX_PDF_BYTES = 25 * 1024 * 1024
+const MAX_PDF_FILES = 20
 // Article mode only: keep every imported article at the URL it already has.
 const preserveUrls = ref(true)
 
@@ -63,7 +65,7 @@ watch(
     if (!open) {
       url.value = ''
       mode.value = 'qa'
-      pdfFile.value = null
+      pdfFiles.value = []
       preserveUrls.value = true
     }
   },
@@ -77,7 +79,7 @@ watch(mode, () => {
 
 const canSubmit = computed(() => {
   if (props.submitting) return false
-  if (mode.value === 'pdf') return pdfFile.value !== null
+  if (mode.value === 'pdf') return pdfFiles.value.length > 0
   return normalizedUrl.value !== null
 })
 
@@ -102,48 +104,68 @@ const hint = computed(() => {
   if (mode.value === 'articles')
     return '系统将顺着该页面上的文章链接逐篇抓取，完整保留排版与图片，导入为待审核草稿。'
   if (mode.value === 'pdf')
-    return '系统将解析该 PDF 文档，提取其中的问题与标准答案，并添加为草稿供您审核后发布。'
+    return '系统将依次解析这些 PDF，提取问题与标准答案并添加为草稿供您审核后发布。'
   return '系统将抓取该单页，智能提取问答对并存为草稿供您审核后发布。'
 })
 
-const fileSize = computed(() => {
-  const bytes = pdfFile.value?.size ?? 0
+function formatSize(bytes: number): string {
   if (bytes < 1024) return `${bytes} B`
   if (bytes < 1024 * 1024) return `${Math.round(bytes / 1024)} KB`
   return `${(bytes / (1024 * 1024)).toFixed(1)} MB`
-})
+}
+
+const totalSize = computed(() =>
+  formatSize(pdfFiles.value.reduce((sum, file) => sum + file.size, 0)),
+)
 
 const dragOver = ref(false)
 
-function setPdf(file: File | null | undefined) {
-  if (!file) return
-  const isPdf = file.type.toLowerCase() === 'application/pdf' || /\.pdf$/i.test(file.name)
-  if (!isPdf) {
-    pdfFile.value = null
-    toast.error('请选择 PDF 格式的文件')
-    return
+function setPdfs(list: FileList | File[] | null | undefined) {
+  const incoming = Array.from(list ?? [])
+  if (!incoming.length) return
+
+  const accepted: File[] = []
+  for (const file of incoming) {
+    const isPdf = file.type.toLowerCase() === 'application/pdf' || /\.pdf$/i.test(file.name)
+    if (!isPdf) {
+      toast.error(`「${file.name}」不是 PDF，已跳过`)
+      continue
+    }
+    if (file.size > MAX_PDF_BYTES) {
+      toast.error(`「${file.name}」超过 25 MB，已跳过`)
+      continue
+    }
+    // Re-selecting the same file (multi-select) shouldn't duplicate the row.
+    if (pdfFiles.value.some((item) => item.name === file.name && item.size === file.size)) continue
+    if (accepted.some((item) => item.name === file.name && item.size === file.size)) continue
+    accepted.push(file)
   }
-  if (file.size > MAX_PDF_BYTES) {
-    pdfFile.value = null
-    toast.error('PDF 文件不能超过 25 MB')
-    return
-  }
-  pdfFile.value = file
+
+  const room = MAX_PDF_FILES - pdfFiles.value.length
+  if (accepted.length > room) toast.error(`一次最多 ${MAX_PDF_FILES} 个 PDF`)
+  if (room > 0) pdfFiles.value = [...pdfFiles.value, ...accepted.slice(0, room)]
+}
+
+function removePdf(index: number) {
+  pdfFiles.value = pdfFiles.value.filter((_file, position) => position !== index)
 }
 
 function onPdfChange(event: Event) {
-  setPdf((event.target as HTMLInputElement).files?.[0] ?? null)
+  const input = event.target as HTMLInputElement
+  setPdfs(input.files)
+  // Reset so picking the same file again (after removing it) still fires change.
+  input.value = ''
 }
 
 function onDrop(event: DragEvent) {
   dragOver.value = false
-  setPdf(event.dataTransfer?.files?.[0])
+  setPdfs(event.dataTransfer?.files)
 }
 
 function submit() {
   if (!canSubmit.value) return
   if (mode.value === 'pdf') {
-    if (pdfFile.value) emit('submit-pdf', pdfFile.value)
+    if (pdfFiles.value.length) emit('submit-pdf', [...pdfFiles.value])
     return
   }
   if (!normalizedUrl.value) {
@@ -187,29 +209,36 @@ function submit() {
         </div>
       </template>
       <template v-else>
-        <label class="import-label" for="faq-import-pdf">PDF 文档文件 (最大 25MB)</label>
+        <label class="import-label" for="faq-import-pdf">PDF 文档文件（可多选，单个最大 25MB）</label>
         <label
           class="pdf-drop"
-          :class="{ 'pdf-drop--filled': pdfFile, 'pdf-drop--drag': dragOver }"
+          :class="{ 'pdf-drop--filled': pdfFiles.length, 'pdf-drop--drag': dragOver }"
           @dragover.prevent="dragOver = true"
           @dragleave.prevent="dragOver = false"
           @drop.prevent="onDrop"
         >
-          <input id="faq-import-pdf" class="pdf-drop__input" type="file" accept="application/pdf" @change="onPdfChange" />
+          <input id="faq-import-pdf" class="pdf-drop__input" type="file" accept="application/pdf" multiple @change="onPdfChange" />
           <span class="pdf-drop__icon">
             <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M14 3v4a1 1 0 0 0 1 1h4" /><path d="M17 21H7a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h7l5 5v11a2 2 0 0 1-2 2z" /><path d="M9 13h6M9 17h4" /></svg>
           </span>
           <span class="pdf-drop__text">
-            <template v-if="pdfFile">
-              <span class="pdf-drop__name">{{ pdfFile.name }}</span>
-              <span class="pdf-drop__meta">{{ fileSize }} · 更换其他文件</span>
+            <template v-if="pdfFiles.length">
+              <span class="pdf-drop__name">已选择 {{ pdfFiles.length }} 个 PDF · {{ totalSize }}</span>
+              <span class="pdf-drop__meta">继续选择或拖拽可追加，最多 {{ MAX_PDF_FILES }} 个</span>
             </template>
             <template v-else>
-              <span class="pdf-drop__name">选择 PDF 文件或直接拖拽至此</span>
-              <span class="pdf-drop__meta">支持 PDF 格式，单文件最大 25 MB</span>
+              <span class="pdf-drop__name">选择 PDF 文件或直接拖拽至此（支持多选）</span>
+              <span class="pdf-drop__meta">支持 PDF 格式，单文件最大 25 MB，一次最多 {{ MAX_PDF_FILES }} 个</span>
             </template>
           </span>
         </label>
+        <ul v-if="pdfFiles.length" class="pdf-list">
+          <li v-for="(pdf, index) in pdfFiles" :key="`${pdf.name}-${pdf.size}-${index}`" class="pdf-list__item">
+            <span class="pdf-list__name" :title="pdf.name">{{ pdf.name }}</span>
+            <span class="pdf-list__size">{{ formatSize(pdf.size) }}</span>
+            <button class="pdf-list__remove" type="button" aria-label="移除该文件" @click.prevent="removePdf(index)">×</button>
+          </li>
+        </ul>
       </template>
       <label v-if="mode === 'articles'" class="preserve">
         <input v-model="preserveUrls" class="preserve__box" type="checkbox" />
@@ -229,7 +258,7 @@ function submit() {
         <button class="btn-cancel" type="button" @click="$emit('close')">取消</button>
         <button class="btn-import" type="button" :disabled="!canSubmit" @click="submit">
           <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12" /><path d="M8 11l4 4 4-4" /><path d="M5 21h14" /></svg>
-          {{ submitting ? '正在导入…' : mode === 'articles' ? '导入文章列表' : mode === 'pdf' ? '导入 PDF 问答' : '导入 FAQ 问答' }}
+          {{ submitting ? '正在导入…' : mode === 'articles' ? '导入文章列表' : mode === 'pdf' ? (pdfFiles.length > 1 ? `导入 ${pdfFiles.length} 个 PDF` : '导入 PDF 问答') : '导入 FAQ 问答' }}
         </button>
       </div>
     </template>
@@ -344,6 +373,58 @@ function submit() {
   border-radius: 12px;
   cursor: pointer;
   transition: border-color var(--transition-fast), background-color var(--transition-fast);
+}
+
+.pdf-list {
+  list-style: none;
+  margin: -8px 0 16px;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  max-height: 168px;
+  overflow-y: auto;
+}
+
+.pdf-list__item {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 7px 10px;
+  background: var(--bg);
+  border: 1px solid var(--o12);
+  border-radius: 9px;
+  font-size: 12.5px;
+  color: var(--text2);
+}
+
+.pdf-list__name {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.pdf-list__size {
+  color: var(--muted);
+  font-family: var(--font-mono);
+  font-size: 11.5px;
+}
+
+.pdf-list__remove {
+  border: none;
+  background: transparent;
+  color: var(--muted);
+  cursor: pointer;
+  font-size: 16px;
+  line-height: 1;
+  padding: 0 2px;
+  transition: color var(--transition-fast);
+}
+
+.pdf-list__remove:hover {
+  color: var(--c-purple);
 }
 
 .pdf-drop:hover {

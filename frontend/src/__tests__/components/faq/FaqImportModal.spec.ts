@@ -113,7 +113,29 @@ describe('FaqImportModal', () => {
 
     expect((wrapper.find('.btn-import').element as HTMLButtonElement).disabled).toBe(false)
     await wrapper.find('.btn-import').trigger('click')
-    expect(wrapper.emitted('submit-pdf')?.[0]?.[0]).toMatchObject({ name: 'guide.PDF' })
+    expect(wrapper.emitted('submit-pdf')?.[0]?.[0]).toEqual([
+      expect.objectContaining({ name: 'guide.PDF' }),
+    ])
+  })
+
+  it('collects several PDFs into one batch payload and skips non-PDFs', async () => {
+    const wrapper = createWrapper()
+    await chooseMode(wrapper, 'pdf')
+    const input = wrapper.find('#faq-import-pdf')
+    Object.defineProperty(input.element, 'files', {
+      configurable: true,
+      value: [
+        fileWithSize('a.pdf', 'application/pdf', 100),
+        fileWithSize('b.pdf', 'application/pdf', 200),
+        fileWithSize('notes.txt', 'text/plain', 10),
+      ],
+    })
+    await input.trigger('change')
+
+    expect(wrapper.findAll('.pdf-list__item')).toHaveLength(2)
+    await wrapper.find('.btn-import').trigger('click')
+    const submitted = wrapper.emitted('submit-pdf')?.[0]?.[0] as File[]
+    expect(submitted.map((file) => file.name)).toEqual(['a.pdf', 'b.pdf'])
   })
 
   it('rejects a PDF larger than the advertised 25 MB limit', async () => {

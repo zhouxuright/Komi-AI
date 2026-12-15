@@ -151,11 +151,11 @@ async function onImportSubmit(url: string, mode: FaqImportMode, preserveUrls: bo
   }
 }
 
-async function onPdfImportSubmit(file: File) {
-  if (importSubmitting.value) return
+async function onPdfImportSubmit(files: File[]) {
+  if (importSubmitting.value || !files.length) return
   importSubmitting.value = true
   try {
-    const ok = await submitPdfImport(file)
+    const ok = await submitPdfImport(files)
     if (ok) importOpen.value = false
   } finally {
     importSubmitting.value = false
