@@ -195,7 +195,12 @@ class Settings(BaseSettings):
     # Per-turn context budget. Shares (system 20% / slots 5% / summary 10% /
     # history 40% / retrieval 25%) are applied against this window by
     # app/services/context_budget.py.
-    CONTEXT_WINDOW_TOKENS: int = int(os.getenv("CONTEXT_WINDOW_TOKENS", "8000"))
+    # 0 = resolve the window from model_type/model_name (see context_budget),
+    # >0 = force one window for every model. Auto is capped by
+    # CONTEXT_WINDOW_MAX_TOKENS so a 1M-token model doesn't get a 1M budget.
+    CONTEXT_WINDOW_TOKENS: int = int(os.getenv("CONTEXT_WINDOW_TOKENS", "0"))
+    CONTEXT_WINDOW_MAX_TOKENS: int = int(
+        os.getenv("CONTEXT_WINDOW_MAX_TOKENS", "16000"))
 
     # Hard ceiling on a single agent run (model + tool calls). A stuck run is
     # cancelled instead of hanging the chat handler forever (issue #269).

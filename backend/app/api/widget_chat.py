@@ -576,7 +576,12 @@ async def handle_widget_chat(sid, data):
             # 上下文预算裁剪（槽位不裁，摘要超出自己的份额才截断）。
             slot_context = format_slots_context(update_slots_from_text(session_id, message))
             summary_context = format_summary_context(get_summary(session_id))
-            extra_context, _budget_stats = fit_extra_parts(slot_context, summary_context)
+            extra_context, _budget_stats = fit_extra_parts(
+                slot_context,
+                summary_context,
+                model_type=session['ai_config'].model_type,
+                model_name=session['ai_config'].model_name,
+            )
             if _budget_stats.get("summary_trimmed"):
                 logger.debug(f"Context budget trimmed the summary: {_budget_stats}")
 

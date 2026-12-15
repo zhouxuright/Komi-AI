@@ -53,6 +53,39 @@ AVG_CHUNK_TOKENS = 300
 
 _TRUNCATED_SUFFIX = "…（已按上下文预算截断）"
 
+# 各 provider 的输入窗口（保守取值，仅用于按比例发额度）。真正的上限由
+# CONTEXT_WINDOW_MAX_TOKENS 兜住：128k/1M 的模型也不该把 4 万 token 塞进一轮
+# 客服对话——费用和首字延迟都不划算。
+_MODEL_WINDOW_TOKENS = {
+    "OPENAI": 128_000,
+    "KOMI_AI": 128_000,
+    "ANTHROPIC": 200_000,
+    "GOOGLE": 1_000_000,
+    "GOOGLEVERTEX": 1_000_000,
+    "GROQ": 131_072,
+    "DEEPSEEK": 64_000,
+    "XAI": 131_072,
+    "ZHIPU": 128_000,
+    "KIMI": 128_000,
+    "MISTRAL": 32_000,
+    "HUGGINGFACE": 8_000,
+    "OLLAMA": 8_000,
+}
+
+# model_type 缺失时按模型名兜底识别。
+_MODEL_NAME_MARKERS = (
+    ("claude", 200_000),
+    ("gemini", 1_000_000),
+    ("gpt", 128_000),
+    ("deepseek", 64_000),
+    ("mistral", 32_000),
+    ("llama", 131_072),
+    ("qwen", 128_000),
+)
+
+DEFAULT_WINDOW_TOKENS = 8_000
+MIN_WINDOW_TOKENS = 2_000
+
 
 def estimate_tokens(text: Optional[str]) -> int:
     """Rough token count: one per CJK character, one per four other chars."""
@@ -78,6 +111,32 @@ def _truncate_chars(text: str, limit_chars: int) -> str:
     if space >= limit_chars * 0.7:
         head = head[:space]
     return head.rstrip() + _TRUNCATED_SUFFIX
+
+
+def resolve_window(
+    model_type: Optional[str] = None,
+    model_name: Optional[str] = None,
+    override: Optional[int] = None,
+) -> int:
+    """Token window for this turn: explicit override > model lookup > default.
+
+    The auto lookup is clamped by ``CONTEXT_WINDOW_MAX_TOKENS`` (default 16k), so a
+    1M-token model still gets a sane per-turn budget.
+    """
+    forced = settings.CONTEXT_WINDOW_TOKENS if override is None else override
+    if forced and forced > 0:
+        return forced
+
+    window = _MODEL_WINDOW_TOKENS.get((model_type or "").upper())
+    if window is None and model_name:
+        lowered = model_name.lower()
+        for marker, size in _MODEL_NAME_MARKERS:
+            if marker in lowered:
+                window = size
+                break
+
+    window = window or DEFAULT_WINDOW_TOKENS
+    return max(MIN_WINDOW_TOKENS, min(window, settings.CONTEXT_WINDOW_MAX_TOKENS))
 
 
 @dataclass
@@ -129,9 +188,11 @@ def plan_agent_context(
     system_text: str,
     history_turn_tokens: Optional[List[int]] = None,
     window: Optional[int] = None,
+    model_type: Optional[str] = None,
+    model_name: Optional[str] = None,
 ) -> TurnPlan:
     """Budget for the parts ChatAgent controls: history depth and retrieval size."""
-    window = window or settings.CONTEXT_WINDOW_TOKENS
+    window = window or resolve_window(model_type, model_name)
     system_tokens = estimate_tokens(system_text)
     turns_budget = int(window * SHARE_TURNS)
     retrieval_budget = int(window * SHARE_RETRIEVAL)
@@ -166,13 +227,15 @@ def fit_extra_parts(
     slot_context: Optional[str],
     summary_context: Optional[str],
     window: Optional[int] = None,
+    model_type: Optional[str] = None,
+    model_name: Optional[str] = None,
 ) -> Tuple[Optional[str], Dict[str, Any]]:
     """Trim the summary/slots block to its share and join it for ``extra_context``.
 
     Slots are protected (they are facts the customer already gave us); only the
     summary is truncated, and only once it exceeds its 10% share.
     """
-    window = window or settings.CONTEXT_WINDOW_TOKENS
+    window = window or resolve_window(model_type, model_name)
     slot_budget = int(window * SHARE_SLOTS)
     summary_budget = int(window * SHARE_SUMMARY)
 

@@ -887,6 +887,8 @@ Keep your responses concise and focused. Provide clear, actionable information i
         self.context_plan = plan_agent_context(
             system_text=system_message,
             history_turn_tokens=self._recent_turn_tokens(),
+            model_type=model_type,
+            model_name=model_name,
         )
         if getattr(self, "knowledge_tool", None) is not None:
             self.knowledge_tool.max_results = self.context_plan.kb_result_limit
