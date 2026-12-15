@@ -26,6 +26,8 @@ import time
 
 from app.models.widget import Widget
 from app.models.user import User
+from app.models.customer import Customer
+import uuid
 from app.database import get_db
 from app.repositories.widget import WidgetRepository
 
@@ -577,7 +579,18 @@ def create_widget_conversation_token(widget_id: str, db: Session = Depends(get_d
     widget = WidgetRepository(db).get_widget(widget_id)
     if not widget:
         raise HTTPException(status_code=404, detail="Widget not found")
-    return {"token": create_conversation_token(widget_id=widget_id)}
+
+    # 匿名访客也必须落到 customers 表：session_to_agents.customer_id 是 NOT NULL，
+    # 组件通过 HTML 注入的令牌同样携带客户主体，这里保持一致。
+    visitor = Customer(
+        email=f"visitor+{uuid.uuid4().hex}@h5.local",
+        organization_id=widget.organization_id,
+    )
+    db.add(visitor)
+    db.commit()
+    db.refresh(visitor)
+
+    return {"token": create_conversation_token(widget_id=widget_id, customer_id=str(visitor.id))}
 
 
 @router.get("/agent/{agent_id}", response_model=List[WidgetResponse])
