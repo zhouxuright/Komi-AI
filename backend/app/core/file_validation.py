@@ -20,7 +20,7 @@ CLI, AI agents, and raw API callers bypass them, so validate every upload here.
 """
 
 import os
-from typing import Tuple
+from typing import Optional, Tuple
 from uuid import uuid4
 
 from fastapi import HTTPException, UploadFile, status
@@ -33,8 +33,8 @@ async def read_validated(
     file: UploadFile,
     *,
     max_size: int,
-    allowed_content_types: Tuple[str, ...],
-    magic_prefix: bytes,
+    allowed_content_types: Optional[Tuple[str, ...]] = None,
+    magic_prefix: Optional[bytes] = None,
     label: str = "file",
 ) -> bytes:
     """Validate an ``UploadFile`` and return its content as bytes.
@@ -42,10 +42,14 @@ async def read_validated(
     Checks the declared content type, the actual byte size, and the leading magic
     bytes (content type is advisory since clients can lie; the magic-byte check is
     the real gate). Raises ``HTTPException`` (400/413) on any failure.
+
+    ``allowed_content_types`` / ``magic_prefix`` are optional because text-based
+    uploads (txt, md, csv) have no reliable magic and browsers send inconsistent
+    MIME types; callers validating those pass ``None`` and check the extension.
     """
     name = file.filename or label
 
-    if file.content_type not in allowed_content_types:
+    if allowed_content_types and file.content_type not in allowed_content_types:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail=f"{name}: unsupported content type",
@@ -67,7 +71,7 @@ async def read_validated(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail=f"{name}: empty file",
         )
-    if not content.startswith(magic_prefix):
+    if magic_prefix is not None and not content.startswith(magic_prefix):
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail=f"{name}: not a valid {label}",

@@ -21,6 +21,7 @@ from app.core.auth import get_current_user, require_any_permission, require_perm
 from app.core.logger import get_logger
 import os
 import asyncio
+import mimetypes
 from pydantic import BaseModel, field_validator
 from sqlalchemy import text
 from uuid import UUID
@@ -40,6 +41,8 @@ from app.services import knowledge_vector_links
 from sqlalchemy.orm import Session
 from app.core.s3 import upload_file_to_s3, get_s3_signed_url
 from app.core.file_validation import read_validated, safe_filename, PDF_MAGIC
+from app.services.document_parser import SUPPORTED_EXTENSIONS
+ALLOWED_UPLOAD_EXTENSIONS = SUPPORTED_EXTENSIONS
 from app.repositories.user import UserRepository
 from app.models.notification import Notification, NotificationType
 from app.services.user import send_fcm_notification
@@ -60,6 +63,14 @@ TEMP_DIR = "temp"
 
 # PDF upload limits (see app/core/file_validation.py)
 MAX_PDF_SIZE = 25 * 1024 * 1024  # 25MB per file
+# Text formats have no magic bytes and browsers send inconsistent MIME types, so
+# they are gated by extension; the binary formats keep their signature check.
+_UPLOAD_MAGIC = {
+    ".pdf": PDF_MAGIC,
+    ".docx": b"PK\x03\x04",
+    ".xlsx": b"PK\x03\x04",
+    ".doc": b"\xd0\xcf\x11\xe0",
+}
 MAX_PDF_FILES = 20  # per request
 ALLOWED_PDF_TYPES = ("application/pdf",)
 
@@ -181,15 +192,21 @@ class UrlsRequest(BaseModel):
         return validated_urls
     
 
+@router.post("/upload/documents")
 @router.post("/upload/pdf")
-async def upload_pdf_files(
+async def upload_documents(
     files: List[UploadFile] = File(...),
     org_id: str = Form(...),
     agent_id: Optional[str] = Form(None),
     current_user: User = Depends(require_permissions("manage_knowledge")),
     db: Session = Depends(get_db)
 ):
-    """Upload PDF files to knowledge base"""
+    """Upload knowledge documents (PDF / DOC / DOCX / XLSX / TXT / Markdown / CSV).
+
+    Everything that is not a PDF is converted to text by the queue worker
+    (``app.services.document_parser``) and stored as a text source, so it gets the
+    same chunking + embeddings as pasted text.
+    """
     try:
         # Convert org_id string to UUID for comparison
         try:
@@ -243,26 +260,40 @@ async def upload_pdf_files(
 
         # Process each file
         for file in files:
-            # Validate content-type, size, and magic bytes; returns the bytes.
+            extension = os.path.splitext(file.filename or "")[1].lower()
+            if extension not in ALLOWED_UPLOAD_EXTENSIONS:
+                raise HTTPException(
+                    status_code=400,
+                    detail=f"{file.filename or 'file'}: unsupported format. "
+                           f"Allowed: {', '.join(ALLOWED_UPLOAD_EXTENSIONS)}",
+                )
+            # Validate size and (where a signature exists) magic bytes; returns the bytes.
             content = await read_validated(
                 file,
                 max_size=MAX_PDF_SIZE,
-                allowed_content_types=ALLOWED_PDF_TYPES,
-                magic_prefix=PDF_MAGIC,
-                label="PDF",
+                # Text formats may arrive as text/plain, application/octet-stream or
+                # an empty type — the extension allowlist above is the real gate.
+                allowed_content_types=None,
+                magic_prefix=_UPLOAD_MAGIC.get(extension),
+                label=extension.lstrip(".").upper(),
             )
             # Sanitize the filename (strip path components, add a UUID prefix)
             # to prevent path traversal and overwrites.
             stored_name = safe_filename(file.filename)
-            source_type = "pdf_file"
+            is_pdf = extension == ".pdf"
+            source_type = "pdf_file" if is_pdf else "doc_file"
 
             # Check if S3 storage is enabled
             if settings.S3_FILE_STORAGE:
                 folder = f"knowledge/{org_uuid}"
-                file_url = await upload_file_to_s3(content, folder, stored_name, content_type="application/pdf")
-                logger.debug(f"Uploaded PDF to S3: {file_url}")
+                content_type = (
+                    "application/pdf" if is_pdf
+                    else mimetypes.guess_type(stored_name)[0] or "application/octet-stream"
+                )
+                file_url = await upload_file_to_s3(content, folder, stored_name, content_type=content_type)
+                logger.debug(f"Uploaded knowledge document to S3: {file_url}")
                 file_path = await get_s3_signed_url(file_url)
-                source_type = "pdf_url"
+                source_type = "pdf_url" if is_pdf else "doc_url"
             else:
                 # Save file locally
                 os.makedirs(TEMP_DIR, exist_ok=True)
@@ -285,7 +316,7 @@ async def upload_pdf_files(
             queued_items.append(queue_repo.create(queue_item))
 
         return {
-            "message": "PDFs queued for processing,it will take a while to process, we will notify you when it is done",
+            "message": "Files queued for processing, it will take a while to process — we will notify you when it is done",
             "queue_items": [{"id": item.id, "status": item.status} for item in queued_items]
         }
 

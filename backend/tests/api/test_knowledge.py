@@ -558,10 +558,9 @@ def test_delete_knowledge(client: TestClient, test_knowledge):
 
 def test_upload_invalid_file(client: TestClient, test_organization):
     """Test uploading invalid file type is rejected"""
-    # A text file must be rejected by content-type validation
-    text_content = b"This is not a PDF file"
+    # An executable is outside the document allowlist, so it never reaches storage.
     files = [
-        ("files", ("test.txt", io.BytesIO(text_content), "text/plain"))
+        ("files", ("payload.exe", io.BytesIO(b"MZ\x90\x00"), "application/octet-stream"))
     ]
 
     response = client.post(
@@ -573,7 +572,7 @@ def test_upload_invalid_file(client: TestClient, test_organization):
     )
 
     assert response.status_code == 400
-    assert "unsupported content type" in response.json()["detail"]
+    assert "unsupported format" in response.json()["detail"]
 
 def test_upload_fake_pdf_rejected(client: TestClient, test_organization):
     """Test uploading a file with a PDF content type but non-PDF bytes is rejected"""

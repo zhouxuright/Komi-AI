@@ -16,7 +16,7 @@ limitations under the License.
 
 import { ref } from 'vue'
 import type { KnowledgeItem, KnowledgePage, QueueItem, KnowledgeContent } from '@/types/knowledge'
-import { knowledgeService } from '@/services/knowledge'
+import { knowledgeService, isSupportedDocument } from '@/services/knowledge'
 
 export function useKnowledgeManagement(agentId: string, organizationId: string) {
   // Knowledge list state
@@ -235,14 +235,12 @@ export function useKnowledgeManagement(agentId: string, organizationId: string) 
     const selectedFiles = Array.from(input.files || [])
     // Allow selecting the same file again after a rejected attempt.
     input.value = ''
-    const invalidFiles = selectedFiles.filter(
-      (file) => file.type.toLowerCase() !== 'application/pdf' && !/\.pdf$/i.test(file.name),
-    )
+    const invalidFiles = selectedFiles.filter((file) => !isSupportedDocument(file))
     if (invalidFiles.length) {
       // Reject the whole selection instead of silently dropping one file and
       // uploading the rest without the user noticing.
       files.value = []
-      uploadError.value = 'Only PDF files can be uploaded'
+      uploadError.value = '仅支持 PDF / Word / Excel / TXT / Markdown / CSV 文件'
       return
     }
     files.value = selectedFiles

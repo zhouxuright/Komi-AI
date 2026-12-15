@@ -54,6 +54,42 @@ except ImportError:
 logger = get_logger(__name__)
 
 
+def _upload_original_name(name: str) -> str:
+    """Strip the uuid prefix that ``safe_filename`` adds on upload."""
+    base = os.path.basename((name or "").replace("\\", "/"))
+    prefix, sep, rest = base.partition("_")
+    if sep and len(prefix) == 32 and all(c in "0123456789abcdef" for c in prefix.lower()):
+        return rest or base
+    return base
+
+
+async def _read_uploaded_document(source: str):
+    """Read a queued document from local temp storage or its signed S3 URL."""
+    if source.startswith("http"):
+        import requests
+        from urllib.parse import unquote
+
+        def download() -> bytes:
+            response = requests.get(source, timeout=60)
+            response.raise_for_status()
+            return response.content
+
+        content = await asyncio.to_thread(download)
+        name = unquote(urlparse(source).path.rsplit("/", 1)[-1]) or "document"
+        return _upload_original_name(name), content
+
+    with open(source, "rb") as handle:
+        return _upload_original_name(source), handle.read()
+
+
+def _create_text_source_in_session(org_id, title: str, text: str, agent_id) -> None:
+    """``create_text_source`` on its own session — it runs in a worker thread."""
+    from app.knowledge.page_editor import create_text_source
+
+    with SessionLocal() as local_db:
+        create_text_source(local_db, org_id, title, text, agent_id)
+
+
 class KnowledgeManager:
     def __init__(self, org_id: UUID, agent_id: Optional[str] = None):
         self.org_id = org_id
@@ -448,6 +484,55 @@ class KnowledgeManager:
                     # Mark as completed
                     queue_repo.update_status(
                         queue_item.id, 
+                        QueueStatus.COMPLETED
+                    )
+
+                elif queue_item.source_type in ('doc_file', 'doc_url'):
+                    # 非 PDF 文档（docx/xlsx/doc/txt/md/csv）：先抽文本，再按文本源
+                    # 入库 —— 分块、嵌入、Knowledge 行都与粘贴文本一致。
+                    from app.services.document_parser import extract_document_text, text_title
+
+                    queue_repo.update_progress(
+                        queue_item.id,
+                        ProcessingStage.CRAWLING,
+                        total_items=1,
+                        processed_items=0,
+                        force_stage_update=True
+                    )
+
+                    file_name, content_bytes = await _read_uploaded_document(queue_item.source)
+                    text = await asyncio.to_thread(
+                        extract_document_text, file_name, content_bytes
+                    )
+                    title = text_title(file_name)
+                    logger.info(f"Extracted {len(text)} chars from document '{file_name}'")
+
+                    queue_repo.update_progress(
+                        queue_item.id,
+                        ProcessingStage.EMBEDDING,
+                        total_items=1,
+                        processed_items=0,
+                        force_stage_update=True
+                    )
+                    # 独立 session 在线程里跑：嵌入是 CPU 密集的，不能占着 worker 的会话。
+                    await asyncio.to_thread(
+                        _create_text_source_in_session,
+                        self.org_id, title, text, self.agent_id
+                    )
+
+                    # 本地缓冲文件用完即删（S3 对象在读取时就已删掉）。
+                    if not queue_item.source.startswith('http') and os.path.exists(queue_item.source):
+                        os.remove(queue_item.source)
+
+                    queue_repo.update_progress(
+                        queue_item.id,
+                        ProcessingStage.EMBEDDING,
+                        total_items=1,
+                        processed_items=1,
+                        force_stage_update=True
+                    )
+                    queue_repo.update_status(
+                        queue_item.id,
                         QueueStatus.COMPLETED
                     )
 

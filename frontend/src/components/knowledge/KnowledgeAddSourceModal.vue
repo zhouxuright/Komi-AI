@@ -15,6 +15,7 @@ limitations under the License.
 -->
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
+import { DOCUMENT_UPLOAD_EXTENSIONS, isSupportedDocument } from '@/services/knowledge'
 import type { AddSourcePayload, CrawlScope } from '@/composables/useKnowledgeExplorer'
 
 type SourceKind = 'website' | 'sitemap' | 'pdf' | 'text'
@@ -116,20 +117,19 @@ function pickFiles() {
   fileInput.value?.click()
 }
 
-const isPdf = (file: File) => file.type === 'application/pdf' || /\.pdf$/i.test(file.name)
-
 function onFilesSelected(event: Event) {
   const input = event.target as HTMLInputElement
-  if (input.files) files.value = Array.from(input.files).filter(isPdf)
+  if (input.files) files.value = Array.from(input.files).filter(isSupportedDocument)
 }
 
 function onDrop(event: DragEvent) {
   dragOver.value = false
   const dropped = event.dataTransfer?.files
   if (!dropped) return
-  // Only accept PDFs — the backend upload endpoint validates PDF magic bytes.
-  const pdfs = Array.from(dropped).filter(isPdf)
-  if (pdfs.length) files.value = pdfs
+  // Extensions are checked here; the backend re-validates size and, for binary
+  // formats, the magic bytes.
+  const accepted = Array.from(dropped).filter(isSupportedDocument)
+  if (accepted.length) files.value = accepted
 }
 
 function submit() {
@@ -216,11 +216,11 @@ function submit() {
             @dragleave.prevent="dragOver = false"
             @drop.prevent="onDrop"
           >
-            <input ref="fileInput" type="file" accept="application/pdf" multiple class="hidden-file"
+            <input ref="fileInput" type="file" :accept="DOCUMENT_UPLOAD_EXTENSIONS.join(',')" multiple class="hidden-file"
               @change="onFilesSelected" />
             <span v-if="files.length" class="drop__name">{{ files.map((f) => f.name).join(', ') }}</span>
-            <span v-else class="drop__name">拖拽 PDF 文件至此，或点击浏览选择</span>
-            <span class="drop__hint">支持 PDF 文件 · 单个文件最大 25 MB</span>
+            <span v-else class="drop__name">拖拽文件至此，或点击浏览选择</span>
+            <span class="drop__hint">支持 PDF / Word / Excel / TXT / Markdown / CSV · 单个文件最大 25 MB</span>
           </div>
           <div class="note note--coral">
             系统将提取文本、智能分块并建立语义向量索引。扫描件 PDF 将自动执行 OCR 文字识别。

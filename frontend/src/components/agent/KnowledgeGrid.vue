@@ -17,7 +17,7 @@ limitations under the License.
 <script setup lang="ts">
 import { onMounted, onUnmounted, ref, watch } from 'vue'
 import { useKnowledgeManagement } from '@/composables/useKnowledgeManagement'
-import { knowledgeService } from '@/services/knowledge'
+import { knowledgeService, DOCUMENT_UPLOAD_EXTENSIONS } from '@/services/knowledge'
 import DeleteIcon from '@/assets/delete.svg'
 import EditIcon from '@/assets/edit.svg'
 import mitt from '@/utils/emitter'
@@ -373,7 +373,7 @@ const closeKnowledgeModal = () => {
 
                 <div class="knowledge-tabs">
                     <button :class="{ active: activeTab === 'pdf' }" @click="activeTab = 'pdf'">
-                        上传 PDF 文档
+                        上传文档
                     </button>
                     <button :class="{ active: activeTab === 'url' }" @click="activeTab = 'url'">
                         导入网页 URL
@@ -381,9 +381,9 @@ const closeKnowledgeModal = () => {
                 </div>
 
                 <div v-if="activeTab === 'pdf'" class="tab-content">
-                    <input type="file" ref="fileInput" multiple accept=".pdf" class="hidden" @change="handleFileSelect">
+                    <input type="file" ref="fileInput" multiple :accept="DOCUMENT_UPLOAD_EXTENSIONS.join(',')" class="hidden" @change="handleFileSelect">
                     <button class="select-files-button" @click="triggerFileInput">
-                        选择 PDF 文件
+                        选择文件
                     </button>
 
                     <div v-if="uploadError" class="upload-error">
