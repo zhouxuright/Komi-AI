@@ -722,7 +722,11 @@ def test_real_search_knowledge_base_lazy_init():
          patch('app.tools.knowledge_search_byagent.KnowledgeRepository') as mock_knowledge_repo_class, \
          patch('app.tools.knowledge_search_byagent.PgVector') as mock_pg_vector, \
          patch('app.tools.knowledge_search_byagent.AgentKnowledge') as mock_agent_knowledge_class, \
-         patch('app.tools.knowledge_search_byagent.FastEmbedEmbedder') as mock_embedder_class:
+         patch('app.tools.knowledge_search_byagent.get_shared_embedder') as mock_get_embedder:
+
+        # 向量表在进程级缓存，先清空以免命中其他用例留下的实例
+        import app.tools.knowledge_search_byagent as ks_module
+        ks_module._AGENT_KNOWLEDGE_CACHE.clear()
 
         # Setup mocks for initialization
         mock_db = MagicMock()
@@ -752,7 +756,7 @@ def test_real_search_knowledge_base_lazy_init():
 
         # Mock embedder
         mock_embedder = MagicMock()
-        mock_embedder_class.return_value = mock_embedder
+        mock_get_embedder.return_value = mock_embedder
 
         # Mock vector db
         mock_vector_db = MagicMock()
@@ -772,7 +776,7 @@ def test_real_search_knowledge_base_lazy_init():
         result = tool.search_knowledge_base("test query")
 
         # Verify initialization occurred
-        mock_embedder_class.assert_called_once()
+        mock_get_embedder.assert_called_once()
         mock_pg_vector.assert_called_once()
         mock_agent_knowledge_class.assert_called_once()
 

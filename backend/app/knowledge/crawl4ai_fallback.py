@@ -15,6 +15,7 @@ limitations under the License.
 """
 
 import asyncio
+import importlib.util
 from typing import Optional, Tuple
 from bs4 import BeautifulSoup
 from app.core.logger import get_logger
@@ -22,13 +23,21 @@ from app.knowledge.url_safety import guard_url
 
 logger = get_logger(__name__)
 
-# Try to import crawl4ai
-try:
-    from crawl4ai import AsyncWebCrawler, BrowserConfig, CrawlerRunConfig, CacheMode
-    CRAWL4AI_AVAILABLE = True
-    logger.info("✓ Crawl4AI module loaded successfully")
-except ImportError:
-    CRAWL4AI_AVAILABLE = False
+
+def _crawl4ai_available() -> bool:
+    """只探测是否安装，不真正导入。
+
+    `import crawl4ai` 会连带拉起 litellm、playwright 等重依赖，在 512 MB 的
+    实例上光导入就要多占上百 MB，而绝大多数请求根本用不到浏览器抓取。
+    真正需要抓取时在 _async_fetch 里再惰性导入。
+    """
+    return importlib.util.find_spec("crawl4ai") is not None
+
+
+CRAWL4AI_AVAILABLE = _crawl4ai_available()
+if CRAWL4AI_AVAILABLE:
+    logger.info("✓ Crawl4AI available (lazy import)")
+else:
     logger.warning("⚠️  Crawl4AI not installed. Install with: pip install crawl4ai>=0.7.0")
 
 # Note: We use threading for async compatibility instead of nest_asyncio
@@ -123,6 +132,9 @@ class Crawl4AIFallback:
         
         # Use Crawl4AI for content extraction (more reliable for markdown)
         try:
+            # 惰性导入：crawl4ai 依赖树很重，只有真的走浏览器抓取时才加载
+            from crawl4ai import AsyncWebCrawler, BrowserConfig, CrawlerRunConfig, CacheMode
+
             browser_config = BrowserConfig(
                 headless=True,
                 java_script_enabled=True,

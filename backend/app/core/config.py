@@ -273,6 +273,8 @@ class Settings(BaseSettings):
     
     # FastEmbed Configuration
     FASTEMBED_MODEL: str = os.getenv("FASTEMBED_MODEL", "BAAI/bge-small-en-v1.5")
+    # ONNX Runtime 工作线程数。小内存实例（512 MB）用 1，避免线程池把内存顶穿。
+    FASTEMBED_THREADS: int = int(os.getenv("FASTEMBED_THREADS", "1"))
     
     # Embedding Optimization Configuration
     ENABLE_IMMEDIATE_EMBEDDING: bool = os.getenv("ENABLE_IMMEDIATE_EMBEDDING", "true").lower() == "true"

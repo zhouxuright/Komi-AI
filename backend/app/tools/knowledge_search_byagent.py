@@ -15,16 +15,46 @@ limitations under the License.
 """
 
 from typing import List, Dict, Any
+import threading
 from agno.tools import Toolkit
 from agno.utils.log import logger
 from app.database import SessionLocal
-from app.core.config import settings
 from app.repositories.knowledge_to_agent import KnowledgeToAgentRepository
 from app.repositories.knowledge import KnowledgeRepository
 from agno.knowledge.agent import AgentKnowledge
 from agno.vectordb.pgvector import PgVector, SearchType
 from app.knowledge.embedder import get_shared_embedder
 from uuid import UUID
+
+# 进程级缓存：同一张向量表只构建一次 PgVector / AgentKnowledge。
+# 之前每条消息都会新建 ChatAgent → 新建本工具 → 搜索时再新建 PgVector，
+# 而 PgVector 自带 Engine + scoped_session，等于每轮对话都漏一个连接池。
+_AGENT_KNOWLEDGE_CACHE: Dict[tuple, AgentKnowledge] = {}
+_AGENT_KNOWLEDGE_LOCK = threading.Lock()
+
+
+def _get_agent_knowledge(schema: str, table_name: str) -> AgentKnowledge:
+    key = (schema, table_name)
+    cached = _AGENT_KNOWLEDGE_CACHE.get(key)
+    if cached is not None:
+        return cached
+    with _AGENT_KNOWLEDGE_LOCK:
+        cached = _AGENT_KNOWLEDGE_CACHE.get(key)
+        if cached is None:
+            # 复用全局 Engine，避免为每次检索单独建连接池
+            from app.database import engine as shared_engine
+
+            vector_db = PgVector(
+                table_name=table_name,
+                db_engine=shared_engine,
+                schema=schema,
+                search_type=SearchType.vector,
+                embedder=get_shared_embedder(),
+            )
+            cached = AgentKnowledge(vector_db=vector_db)
+            _AGENT_KNOWLEDGE_CACHE[key] = cached
+    return cached
+
 
 class KnowledgeSearchByAgent(Toolkit):
     def __init__(self, agent_id: str, org_id: UUID, source: str = None):
@@ -67,23 +97,13 @@ class KnowledgeSearchByAgent(Toolkit):
 
                 # Initialize agent_knowledge if it doesn't exist
                 if self.agent_knowledge is None:
-                    # Use the first knowledge source's table and schema since they should all be in the same table
+                    # 同一张向量表的所有智能体共用一个 PgVector（连接池 + 会话）
                     source = knowledge_sources[0]
-                    embedder = get_shared_embedder()
-                    # Updated dimensions for the model (all-MiniLM-L6-v2 uses 384 dimensions)
-                    
-                    # Initialize vector db with simpler search type to avoid connection issues
-                    vector_db = PgVector(
-                        table_name=source.table_name,
-                        db_url=settings.DATABASE_URL,
-                        schema=source.schema,
-                        search_type=SearchType.vector,  # Changed from hybrid to vector for speed
-                        embedder=embedder
+                    self.agent_knowledge = _get_agent_knowledge(
+                        schema=source.schema, table_name=source.table_name
                     )
-                    logger.debug(f"Vector db initialized: {source.table_name}")
-
-                    # Create AgentKnowledge instance
-                    self.agent_knowledge = AgentKnowledge(vector_db=vector_db)
+                    logger.debug(
+                        f"Vector db reused: {source.schema}.{source.table_name}")
 
                 # Convert UUID to string in filters
                 filters = {"agent_id": [str(self.agent_id)]}
