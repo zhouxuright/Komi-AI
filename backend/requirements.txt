@@ -76,6 +76,8 @@ nh3
 # help-center article import: crawled help pages are converted HTML -> Markdown
 # (subclassed converter re-hosts images and absolutizes links inline).
 markdownify
+# knowledge upload: legacy binary .xls (BIFF) — openpyxl only reads .xlsx.
+xlrd==2.0.1
 
 gunicorn
 

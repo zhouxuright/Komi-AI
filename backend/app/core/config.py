@@ -192,6 +192,11 @@ class Settings(BaseSettings):
     CONVERSATION_SUMMARY_TTL_SECONDS: int = int(
         os.getenv("CONVERSATION_SUMMARY_TTL_SECONDS", str(7 * 24 * 3600)))
 
+    # Per-turn context budget. Shares (system 20% / slots 5% / summary 10% /
+    # history 40% / retrieval 25%) are applied against this window by
+    # app/services/context_budget.py.
+    CONTEXT_WINDOW_TOKENS: int = int(os.getenv("CONTEXT_WINDOW_TOKENS", "8000"))
+
     # Hard ceiling on a single agent run (model + tool calls). A stuck run is
     # cancelled instead of hanging the chat handler forever (issue #269).
     AGENT_RUN_TIMEOUT: int = int(os.getenv("AGENT_RUN_TIMEOUT", "90"))

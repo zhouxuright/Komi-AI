@@ -62,6 +62,7 @@ from app.services.conversation_summary import (
     get_summary,
     schedule_conversation_summary,
 )
+from app.services.context_budget import fit_extra_parts
 from app.channels.constants import is_widget_channel
 from app.repositories.rating import RatingRepository
 from app.services.ticket_csat import record_conversation_rating
@@ -571,14 +572,13 @@ async def handle_widget_chat(sid, data):
             await _emit_bot_typing(session_id)
             logger.debug(f"Initializing chat agent for model {session['ai_config'].model_type}")
 
-            # 跨轮槽位：先吸收本条消息里的订单号/邮箱/手机号，再把已知信息注入
-            # system prompt，让“这个/我的订单”在后续轮次仍有指向。
+            # 跨轮槽位 + 滚动摘要：先吸收本条消息里的订单号/邮箱/手机号，再按
+            # 上下文预算裁剪（槽位不裁，摘要超出自己的份额才截断）。
             slot_context = format_slots_context(update_slots_from_text(session_id, message))
-            # 早期轮次的滚动摘要（已滑出 num_history_responses 窗口的内容）。
             summary_context = format_summary_context(get_summary(session_id))
-            extra_context = "\n\n".join(
-                part for part in (summary_context, slot_context) if part
-            ) or None
+            extra_context, _budget_stats = fit_extra_parts(slot_context, summary_context)
+            if _budget_stats.get("summary_trimmed"):
+                logger.debug(f"Context budget trimmed the summary: {_budget_stats}")
 
             # Initialize chat agent with async factory method for MCP tools support
             chat_agent = await ChatAgent.create_async(

@@ -69,7 +69,9 @@ _UPLOAD_MAGIC = {
     ".pdf": PDF_MAGIC,
     ".docx": b"PK\x03\x04",
     ".xlsx": b"PK\x03\x04",
+    # Legacy Office binary formats share the OLE2 container signature.
     ".doc": b"\xd0\xcf\x11\xe0",
+    ".xls": b"\xd0\xcf\x11\xe0",
 }
 MAX_PDF_FILES = 20  # per request
 ALLOWED_PDF_TYPES = ("application/pdf",)

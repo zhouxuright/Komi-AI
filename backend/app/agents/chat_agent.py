@@ -42,6 +42,7 @@ from app.agents.guardrail_policy import (
 )
 from app.utils.guardrail_runtime import BLOCK_REPLY, Surface, check_inbound, check_output
 from app.services.notifications import ChatNotificationEvent, notify_chat_event
+from app.services.context_budget import plan_agent_context
 from app.models.user import User, user_groups
 from datetime import datetime
 from app.repositories.jira import JiraRepository
@@ -330,6 +331,34 @@ def enrich_shopify_response(response_content: ChatResponse, session_id: str, fal
     return response_content
 
 class ChatAgent(ChatAgentMCPMixin):
+    def _recent_turn_tokens(self, limit: int = 12) -> list:
+        """Token estimates of the newest chat messages (oldest -> newest).
+
+        Only used for context budgeting. Any failure degrades to "no
+        measurements", so the agent falls back to the default history depth.
+        """
+        if not self.session_id:
+            return []
+
+        from uuid import UUID
+
+        from app.models.chat_history import ChatHistory
+        from app.services.context_budget import estimate_tokens
+
+        try:
+            with SessionLocal() as db:
+                rows = (
+                    db.query(ChatHistory.message)
+                    .filter(ChatHistory.session_id == UUID(str(self.session_id)))
+                    .order_by(ChatHistory.id.desc())
+                    .limit(limit)
+                    .all()
+                )
+        except Exception as e:
+            logger.warning(f"Context budget: could not read recent history: {e}")
+            return []
+        return [estimate_tokens(row.message) for row in rows][::-1]
+
     def __init__(self, api_key: str, model_name: str = "gpt-4o-mini", model_type: str = "OPENAI", org_id: str = None, agent_id: str = None, customer_id: str = None, session_id: str = None, custom_system_prompt: str = None, transfer_to_human: bool | None = None, mcp_tools: list = None, source: str = None, channel: str = None, extra_context: str = None):
         # NOTE: `source` is a knowledge-base document-name filter (see
         # KnowledgeSearchByAgent), NOT the messaging channel. `channel` is the
@@ -852,6 +881,17 @@ Keep your responses concise and focused. Provide clear, actionable information i
         # legacy list form crashing the Groq append below).
         system_message = apply_guardrail_policy(system_message, self._guardrail_ctx)
 
+        # 上下文预算：按窗口给 system / 槽位+摘要 / 最近轮次 / 检索片段分配额度。
+        # 这里只决定「带几轮历史」和「注入几条检索片段」；摘要与槽位已由调用方
+        # 用 context_budget.fit_extra_parts 裁过再传进来。
+        self.context_plan = plan_agent_context(
+            system_text=system_message,
+            history_turn_tokens=self._recent_turn_tokens(),
+        )
+        if getattr(self, "knowledge_tool", None) is not None:
+            self.knowledge_tool.max_results = self.context_plan.kb_result_limit
+        logger.debug(f"Context budget: {self.context_plan.stats}")
+
         # Initialize model with utility function
         base_max_tokens = 2000 if (self.shopify_instructions_added or self.mcp_instructions_added) else 1000
         # Groq's GPT-OSS/reasoning models spend output tokens on internal reasoning
@@ -903,7 +943,7 @@ Keep your responses concise and focused. Provide clear, actionable information i
            storage=storage,
            add_history_to_messages=True,
            tool_call_limit=settings.AGENT_TOOL_CALL_LIMIT,
-           num_history_responses=5,  # Reduced from 10 to 5 to minimize context size and improve speed
+           num_history_responses=self.context_plan.history_turns,
            read_chat_history=True,
            markdown=False,
            debug_mode=settings.ENVIRONMENT == "development",

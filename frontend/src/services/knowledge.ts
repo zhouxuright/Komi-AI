@@ -19,7 +19,7 @@ import type { KnowledgeUploadResponse, PaginatedKnowledgeResponse } from '@/type
 
 // Must mirror backend `app/services/document_parser.SUPPORTED_EXTENSIONS`.
 export const DOCUMENT_UPLOAD_EXTENSIONS = [
-  '.pdf', '.doc', '.docx', '.xlsx', '.txt', '.md', '.markdown', '.csv',
+  '.pdf', '.doc', '.docx', '.xls', '.xlsx', '.txt', '.md', '.markdown', '.csv',
 ] as const
 
 export function isSupportedDocument(file: File): boolean {

@@ -210,6 +210,7 @@ class KnowledgeSearchByAgent(Toolkit):
         org_id: UUID,
         source: str = None,
         session_id: str = None,
+        max_results: int = None,
     ):
         super().__init__(name="knowledge_search_by_agent")
         self.name = "knowledge_search_by_agent"
@@ -221,6 +222,9 @@ class KnowledgeSearchByAgent(Toolkit):
         # Used to pull the visitor's known slots (order id / email / phone) into
         # the keyword leg, so "这个到哪了" can still find that order's page.
         self.session_id = session_id
+        # Caps how many chunks reach the prompt; set per turn by the context
+        # budget (app.services.context_budget.TurnPlan.kb_result_limit).
+        self.max_results = max_results
         # Structured citations for the most recent turn: list of {"name", "type"}.
         # Read (and reset) by the chat agent after each run to attach to the response.
         self.collected_sources: List[Dict[str, str]] = []
@@ -311,7 +315,8 @@ class KnowledgeSearchByAgent(Toolkit):
                     return "No relevant information found in the knowledge base."
 
                 keyword_rows.sort(key=lambda row: row["hits"], reverse=True)
-                fused = _fuse(vector_docs, keyword_rows, settings.KB_RESULT_LIMIT)
+                result_limit = self.max_results or settings.KB_RESULT_LIMIT
+                fused = _fuse(vector_docs, keyword_rows, result_limit)
                 logger.debug(
                     f"Recall: vector={len(vector_docs)} keyword={len(keyword_rows)} "
                     f"fused={len(fused)} terms={terms}"

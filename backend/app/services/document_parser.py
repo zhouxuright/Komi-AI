@@ -41,6 +41,7 @@ SUPPORTED_EXTENSIONS = (
     ".pdf",
     ".doc",
     ".docx",
+    ".xls",
     ".xlsx",
     ".txt",
     ".md",
@@ -225,6 +226,40 @@ def _extract_doc(content: bytes) -> str:
     return "\n".join(lines)
 
 
+def _cell_value(value) -> str:
+    """Format one xlrd cell value without trailing .0 noise."""
+    if isinstance(value, float) and value.is_integer():
+        return str(int(value))
+    return str(value).strip()
+
+
+def _extract_xls(content: bytes) -> str:
+    """Legacy BIFF .xls — needs xlrd (openpyxl only reads xlsx)."""
+    try:
+        import xlrd
+    except ImportError as exc:  # pragma: no cover - deployment guard
+        raise ValueError("服务端缺少 .xls 解析组件，请另存为 .xlsx 后上传") from exc
+
+    try:
+        workbook = xlrd.open_workbook(file_contents=content)
+    except Exception as exc:
+        raise ValueError("不是有效的 .xls 文件（可能已损坏或实际是 .xlsx）") from exc
+
+    blocks: List[str] = []
+    for sheet in workbook.sheets():
+        rows: List[str] = []
+        for row_index in range(min(sheet.nrows, _MAX_SHEET_ROWS)):
+            values = [_cell_value(cell.value) for cell in sheet.row(row_index)]
+            line = " | ".join(value for value in values if value)
+            if line:
+                rows.append(line)
+        if sheet.nrows > _MAX_SHEET_ROWS:
+            rows.append("…（表格过长，已截断）")
+        if rows:
+            blocks.append(f"【工作表：{sheet.name}】\n" + "\n".join(rows))
+    return "\n\n".join(blocks)
+
+
 def _extract_csv(content: bytes) -> str:
     text = _decode_text(content)
     rows: List[str] = []
@@ -253,6 +288,8 @@ def extract_document_text(filename: str, content: bytes) -> str:
             text = _extract_docx(content)
         elif extension == ".xlsx":
             text = _extract_xlsx(content)
+        elif extension == ".xls":
+            text = _extract_xls(content)
         elif extension == ".doc":
             text = _extract_doc(content)
         elif extension == ".csv":
