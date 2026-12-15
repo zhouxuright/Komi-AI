@@ -534,8 +534,16 @@ export function useConversationChat(
     const incoming = socketMessage(data)
     const messages = [...chat.value.messages]
     const existingIndex = existingMessageIndex(messages, incoming)
-    if (existingIndex >= 0) messages.splice(existingIndex, 1, incoming)
-    else messages.push(incoming)
+    if (existingIndex >= 0) {
+      messages.splice(existingIndex, 1, incoming)
+    } else {
+      // Live reply → client-side typewriter reveal (ConversationChat).
+      const type = (incoming as any).message_type
+      if (type !== 'user' && type !== 'customer' && type !== 'system' && type !== 'private_note') {
+        ;(incoming as any).stream = true
+      }
+      messages.push(incoming)
+    }
 
     const isClosingReply = Boolean(
       pendingCloseClientMessageId.value &&

@@ -14,6 +14,7 @@ import WhatsAppTemplatePicker from '@/components/conversations/WhatsAppTemplateP
 import type { ChatDetail, Message } from '@/types/chat'
 import type { ShopifyProduct } from '@/services/chat'
 import { useConversationChat } from '@/composables/useConversationChat'
+import { useTypewriter } from '@/composables/useTypewriter'
 import type { Teammate } from '@/services/users'
 import { apiPath, resolveUploadUrl } from '@/config/api'
 import { chatService } from '@/services/chat'
@@ -118,9 +119,13 @@ const messages = computed(() => {
       time: m.created_at ? new Date(m.created_at).toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit', hour12: false }) : '',
       text: m.message || '',
       attachments: m.attachments || [],
+      // Live socket replies carry `stream` → revealed with a typewriter effect.
+      stream: (m as any).stream === true,
     }
   })
 })
+
+const { displayText, isStreaming } = useTypewriter(messages as any)
 
 const lastMsg = computed(() => {
   const list = chatModel.value.messages || []
@@ -443,7 +448,7 @@ const insertProduct = (product: ShopifyProduct, shopDomain?: string) => {
           </div>
 
           <div class="p-3.5 rounded-2xl rounded-tr-sm bg-gradient-to-br from-indigo-600 via-indigo-600 to-violet-600 text-white text-[13px] leading-relaxed shadow-md shadow-indigo-500/20">
-            <div>{{ msg.text }}</div>
+            <div>{{ displayText(idx, msg.text) }}<span v-if="isStreaming(idx)" class="typing-caret"></span></div>
           </div>
         </div>
 
@@ -460,7 +465,7 @@ const insertProduct = (product: ShopifyProduct, shopDomain?: string) => {
             <span class="text-[10px] text-slate-400 font-mono">{{ msg.time }}</span>
           </div>
           <div class="p-3.5 rounded-2xl rounded-tr-sm bg-gradient-to-br from-sky-600 to-blue-600 text-white text-[13px] leading-relaxed shadow-md shadow-blue-500/20">
-            {{ msg.text }}
+            {{ displayText(idx, msg.text) }}<span v-if="isStreaming(idx)" class="typing-caret"></span>
           </div>
         </div>
 
@@ -579,4 +584,23 @@ const insertProduct = (product: ShopifyProduct, shopDomain?: string) => {
 </template>
 
 <style scoped>
+/* 打字机光标：仅在逐字显现进行中显示 */
+.typing-caret {
+  display: inline-block;
+  width: 2px;
+  height: 1em;
+  margin-left: 2px;
+  vertical-align: -0.15em;
+  background: currentColor;
+  animation: caret-blink 1s steps(2, start) infinite;
+}
+
+@keyframes caret-blink {
+  0%, 50% { opacity: 1; }
+  50.01%, 100% { opacity: 0; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .typing-caret { animation: none; }
+}
 </style>
