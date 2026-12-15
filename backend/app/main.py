@@ -64,6 +64,11 @@ async def lifespan(app: FastAPI):
     yield
     # Shutdown
     try:
+        from app.workers.inline_workers import stop_inline_workers
+        await stop_inline_workers()
+    except Exception as e:
+        logger.warning(f"Error stopping inline workers: {e}")
+    try:
         engine.dispose()
     except Exception as e:
         logger.warning(f"Error during database engine disposal: {e}")
@@ -97,6 +102,11 @@ async def startup_event():
     # Start chat auto-closer background task, AI chat will auto close after 1 day
     from app.workers.chat_auto_closer import run_auto_closer_loop
     asyncio.create_task(run_auto_closer_loop())
+
+    # Knowledge/FAQ queue loops live in this process when there is no separate
+    # worker (Render free plan has none) — see app.workers.inline_workers.
+    from app.workers.inline_workers import start_inline_workers
+    start_inline_workers()
 
 # Include routers
 app.include_router(

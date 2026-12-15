@@ -62,6 +62,12 @@ services:
       # 512 MB instances cannot hold the preloaded torch models; load them lazily.
       - key: SKIP_MODEL_PRELOAD
         value: "true"
+      # The free plan has no background worker, so the knowledge/FAQ queue loops
+      # run inside the web process (single instance). Turn this off if a
+      # dedicated worker service is added later, otherwise both would consume
+      # the same jobs.
+      - key: ENABLE_INLINE_WORKERS
+        value: "true"
 
   # ---- Key Value (Redis) for caching and socket fan-out ----
   - type: keyvalue

@@ -202,6 +202,14 @@ class Settings(BaseSettings):
     CONTEXT_WINDOW_MAX_TOKENS: int = int(
         os.getenv("CONTEXT_WINDOW_MAX_TOKENS", "16000"))
 
+    # 队列消费循环是否跑在 web 进程内。Render 免费层没有 background worker，
+    # 需要开启；本地/多容器部署保持关闭，避免和独立的 worker 重复消费。
+    ENABLE_INLINE_WORKERS: bool = os.getenv("ENABLE_INLINE_WORKERS", "false").lower() == "true"
+    INLINE_KNOWLEDGE_POLL_SECONDS: int = int(
+        os.getenv("INLINE_KNOWLEDGE_POLL_SECONDS", "30"))
+    INLINE_FAQ_POLL_SECONDS: int = int(
+        os.getenv("INLINE_FAQ_POLL_SECONDS", "15"))
+
     # Hard ceiling on a single agent run (model + tool calls). A stuck run is
     # cancelled instead of hanging the chat handler forever (issue #269).
     AGENT_RUN_TIMEOUT: int = int(os.getenv("AGENT_RUN_TIMEOUT", "90"))
