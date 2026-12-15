@@ -1,0 +1,15 @@
+# Keep the build context small and prevent host-installed artifacts from being
+# baked into Linux images. Without this, `COPY frontend/ .` copies the host's
+# Windows node_modules (its .bin/* wrappers call node.exe), so the container's
+# tsx/vite fail with "exec: node.exe: not found".
+**/node_modules
+**/__pycache__
+**/*.pyc
+**/.pytest_cache
+**/.mypy_cache
+**/.ruff_cache
+.git
+.gitignore
+frontend/dist
+frontend/backend-assets
+backend/temp

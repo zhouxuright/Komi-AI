@@ -14,8 +14,12 @@ RUN apt-get update && apt-get install -y \
 # the large torch/opencv/onnxruntime wheel downloads survive slow links and the
 # heavier amd64/x86_64 wheels don't abort with ReadTimeoutError.
 ENV PIP_DEFAULT_TIMEOUT=120
+# Build-time index override. Defaults to the official index (what Render uses);
+# local builds in CN pass --build-arg PIP_INDEX_URL=<mirror> because the direct
+# index runs at ~20 kB/s here, and a full reinstall is several GB.
+ARG PIP_INDEX_URL=https://pypi.org/simple
 COPY backend/requirements.txt .
-RUN pip install --no-cache-dir --retries 10 -r requirements.txt
+RUN pip install --no-cache-dir --retries 10 -i "${PIP_INDEX_URL}" -r requirements.txt
 
 # Node.js + npx and uv/uvx for STDIO MCP servers (npx @elastic/mcp-server-…,
 # uvx mcp-server-…). Copied from the official images instead of apt, which
